@@ -7,10 +7,37 @@ const NB = {
   map(){ const m={}; NB.all().forEach(p=>m[p.id]=p); return m; },
   byId(id){ return NB.map()[id]||null; },
   children(id){ return NB.all().filter(p=>p.p===id); },
-  line(id, max){ // سلسلة النسب صعودا
+  line(id, max){ // سلسلة الآباء فقط (للعرض المختصر)
     const m=NB.map(); const out=[]; let cur=m[id], n=0;
     while(cur && n<(max||40)){ out.push(cur); cur = cur.p? m[cur.p]:null; n++; }
     return out;
+  },
+  // كل الأصول من جهة الأب والأم مع المسافة والمسار
+  ancestry(id, maxDepth){
+    const m=NB.map(); const seen={}; const q=[{id, d:0, via:null, from:null}];
+    while(q.length){
+      const cur=q.shift();
+      if(seen[cur.id]!=null) continue;
+      seen[cur.id]=cur;
+      if(cur.d>=(maxDepth||25)) continue;
+      const pr=m[cur.id]; if(!pr) continue;
+      if(pr.p && m[pr.p] && seen[pr.p]==null) q.push({id:pr.p, d:cur.d+1, via:'p', from:cur.id});
+      if(pr.m && m[pr.m] && seen[pr.m]==null) q.push({id:pr.m, d:cur.d+1, via:'m', from:cur.id});
+    }
+    return seen;
+  },
+  pathTo(seen, id){ // من الشخص صعودا إلى الجد المشترك
+    const out=[]; let cur=seen[id];
+    while(cur){ out.push({id:cur.id, via:cur.via}); if(cur.from==null) break; cur=seen[cur.from]; }
+    return out.reverse(); // من الشخص إلى الجد
+  },
+  stepText(steps){
+    const m=NB.map();
+    return steps.map((s,i)=>{
+      const nm = m[s.id]? m[s.id].n : '؟';
+      if(i===0) return nm;
+      return (s.via==='m'?'أمه ':'أبوه ')+nm;
+    }).join(' ← ');
   },
   label(p, levels){
     if(!p) return '—';
@@ -18,10 +45,11 @@ const NB = {
     while(cur && i<(levels==null?2:levels)){ s += (i===0?(p.g==='f'?' بنت ':' ابن '):' ابن ') + cur.n; cur=m[cur.p]; i++; }
     return s;
   },
-  chain(p, levels){ // سلسلة الآباء فقط، بصيغة مناسبة للعرض تحت الاسم
+  chain(p, levels){
     if(!p) return '';
     const m=NB.map(); const out=[]; let cur=m[p.p], i=0;
     while(cur && i<(levels||3)){ out.push(cur.n); cur=m[cur.p]; i++; }
+    if(!out.length && p.m && m[p.m]) return (p.g==='f'?'بنت ':'ابن ')+'— أمه '+m[p.m].n;
     return out.length? (p.g==='f'?'بنت ':'ابن ')+out.join(' ابن ') : 'أصل المشجرة';
   },
   search(q){
@@ -36,40 +64,62 @@ const NB = {
     const m=NB.map(); const A=m[aId], B=m[bId];
     if(!A||!B) return null;
     if(aId===bId) return {same:true, text:'نفس الشخص'};
-    const la=NB.line(aId), lb=NB.line(bId);
-    const ia={}; la.forEach((p,i)=>ia[p.id]=i);
-    let lca=null, dA=0, dB=0;
-    for(let j=0;j<lb.length;j++){ if(ia[lb[j].id]!=null){ lca=lb[j]; dA=ia[lb[j].id]; dB=j; break; } }
-    if(!lca) return {none:true, text:'لا توجد صلة نسب مباشرة بينهما في المشجرات المسجّلة (قد تكون الصلة عبر الأمهات أو في فخذ لم يُسجَّل بعد).'};
-    return {A,B,lca,dA,dB,chainA:la.slice(0,dA+1),chainB:lb.slice(0,dB+1), text:NB.name(dA,dB,A,B,lca)};
+    const sa=NB.ancestry(aId), sb=NB.ancestry(bId);
+    let best=null;
+    Object.keys(sa).forEach(k=>{ if(sb[k]!=null){
+      const tot=sa[k].d+sb[k].d, mx=Math.max(sa[k].d,sb[k].d);
+      if(!best || tot<best.tot || (tot===best.tot && mx<best.mx)) best={id:k, tot, mx, dA:sa[k].d, dB:sb[k].d};
+    }});
+    if(!best) return {none:true, text:'لا توجد صلة نسب مسجَّلة بينهما — لا من جهة الأب ولا من جهة الأم (قد يكون أحد الفروع لم يُسجَّل بعد).'};
+    const pa=NB.pathTo(sa,best.id), pb=NB.pathTo(sb,best.id);
+    const lca=m[best.id];
+    return {A,B,lca,dA:best.dA,dB:best.dB,
+            stepsA:pa, stepsB:pb,
+            viaMother: pa.some(x=>x.via==='m') || pb.some(x=>x.via==='m'),
+            text:NB.name(best.dA,best.dB,A,B,lca,pa,pb)};
   },
-  name(dA,dB,A,B,lca){
+  name(dA,dB,A,B,lca,pa,pb){
+    const m=NB.map();
     const male = B.g!=='f';
     const sonW = male?'ابن':'بنت', father = male?'والد':'والدة';
     const g = n => n===1?'جيل واحد':(n===2?'جيلين':n+' أجيال');
-    if(dA===0){ // B من ذرية A
+    if(dA===0){
       if(dB===1) return B.n+' '+sonW+' '+A.n;
       if(dB===2) return B.n+' حفيد'+(male?'':'ة')+' '+A.n;
       return B.n+' من ذرية '+A.n+' (بفارق '+g(dB)+')';
     }
-    if(dB===0){ // B من أصول A
-      if(dA===1) return B.n+' '+father+' '+A.n;
-      if(dA===2) return B.n+' جد'+(male?'':'ة')+' '+A.n;
+    if(dB===0){
+      const viaM = pa.length>1 && pa[1].via==='m';
+      if(dA===1) return B.n+' '+(viaM?(male?'والد':'والدة'):father)+' '+A.n;
+      if(dA===2) return B.n+' جد'+(male?'':'ة')+' '+A.n+(pa.some(x=>x.via==='m')?' من جهة الأم':' من جهة الأب');
       return B.n+' من أجداد '+A.n+' (بفارق '+g(dA)+')';
     }
-    if(dA===1&&dB===1) return (male?'أخوان':'أخت وأخ')+' — '+A.n+' و'+B.n+' أبناء '+lca.n;
-    if(dB===1){ // B أخ لأحد أصول A
-      if(dA===2) return B.n+' عم'+(male?'':'ة')+' '+A.n;
-      if(dA===3) return B.n+' عم'+(male?'':'ة')+' والد '+A.n+' (عم الأب)';
-      return B.n+' عم'+(male?'':'ة')+' الجد (بفارق '+g(dA-1)+')';
+    if(dA===1&&dB===1){
+      const shareF = A.p && B.p && A.p===B.p, shareM = A.m && B.m && A.m===B.m;
+      if(shareF && shareM) return 'شقيقان — '+A.n+' و'+B.n+' من أب واحد وأم واحدة ('+lca.n+')';
+      if(shareM && !shareF) return 'أخوان لأم — أمهما '+lca.n;
+      return 'أخوان لأب — أبوهما '+lca.n;
     }
-    if(dA===1){ // A عم لـ B
+    // الطرف الذي يرتفع منه A: أول خطوة تحدد العم/الخال
+    const firstViaMother = pa.length>1 && pa[1].via==='m';
+    const yId = pb.length>1 ? pb[pb.length-2].id : null;   // ابن الجد المشترك في فرع B
+    const Y = yId? m[yId] : null;
+    const Ymale = Y? Y.g!=='f' : true;
+    const unc = firstViaMother ? (Ymale?'خال':'خالة') : (Ymale?'عم':'عمة');
+    if(dB===1){
+      if(dA===2) return B.n+' '+unc+' '+A.n;
+      if(dA===3) return B.n+' '+unc+' والد '+A.n;
+      return B.n+' من إخوة الجد (بفارق '+g(dA-1)+')';
+    }
+    if(dA===1){
       if(dB===2) return B.n+' '+sonW+' أخي '+A.n;
-      return B.n+' من ذرية أخي '+A.n+' (بفارق '+g(dB-1)+')';
+      return B.n+' من ذرية إخوة '+A.n+' (بفارق '+g(dB-1)+')';
     }
     const deg = Math.min(dA,dB)-1, rem = Math.abs(dA-dB);
     const ord = {1:'الأولى',2:'الثانية',3:'الثالثة',4:'الرابعة',5:'الخامسة',6:'السادسة',7:'السابعة',8:'الثامنة'}[deg]||('رقم '+deg);
-    let t = sonW+' عم من الدرجة '+ord;
+    let t;
+    if(deg===1) t = sonW+' '+unc+' '+A.n;
+    else t = sonW+' '+unc+' من الدرجة '+ord;
     if(rem) t += ' مع فارق '+g(rem);
     return t+' — الجد المشترك: '+lca.n;
   }
@@ -107,12 +157,13 @@ function viewNasab(u){
       if(r){
         out += '<div class="card" style="border-color:var(--green)"><h2><span class="i">✅</span>النتيجة</h2>'
           +'<p style="font-size:17px;font-weight:700;color:var(--green)">'+esc(r.text)+'</p>';
-        if(r.chainA){
-          out += '<div class="tiny" style="margin-top:8px">الجد المشترك: <b>'+esc(r.lca.n)+'</b></div>'
-            +'<div class="cmt"><div class="who">'+esc(r.A.n)+'</div>'+esc(r.chainA.map(x=>x.n).join(' ← '))+'</div>'
-            +'<div class="cmt"><div class="who">'+esc(r.B.n)+'</div>'+esc(r.chainB.map(x=>x.n).join(' ← '))+'</div>';
-          if(r.chainA.some(x=>x.q)||r.chainB.some(x=>x.q))
-            out += '<p class="tiny" style="color:var(--gold)">⚠️ أحد الأسماء في السلسلة مُعلَّم للمراجعة في الكتاب.</p>';
+        if(r.stepsA){
+          const anyQ = r.stepsA.concat(r.stepsB).some(x=>{ const pp=NB.byId(x.id); return pp&&pp.q; });
+          out += '<div class="tiny" style="margin-top:8px">الجد المشترك: <b>'+esc(r.lca.n)+'</b>'
+            +(r.viaMother?' <span class="badge gold">الصلة تمر عبر الأم</span>':' <span class="badge">الصلة من جهة الأب</span>')+'</div>'
+            +'<div class="cmt"><div class="who">'+esc(r.A.n)+'</div>'+esc(NB.stepText(r.stepsA))+'</div>'
+            +'<div class="cmt"><div class="who">'+esc(r.B.n)+'</div>'+esc(NB.stepText(r.stepsB))+'</div>';
+          if(anyQ) out += '<p class="tiny" style="color:var(--gold)">⚠️ أحد الأسماء في السلسلة مُعلَّم للمراجعة في الكتاب.</p>';
         }
         out += '<div style="height:10px"></div><button class="btn ghost no-print" onclick="window.print()">🖨️ حفظ / مشاركة PDF</button></div>';
       }
@@ -130,6 +181,7 @@ function viewNasab(u){
         const kids = NB.children(p.id);
         out += '<div class="card"><h2><span class="i">👤</span>'+esc(p.n)+(p.a?' <span class="badge gold">'+esc(p.a)+'</span>':'')+'</h2>'
           +'<div class="pill">'+esc(line.map(x=>x.n).join(' ابن '))+'</div>'
+          +(p.m&&NB.byId(p.m)?'<div class="pill" style="margin-top:6px;background:var(--gold-l);color:var(--gold)">الأم: '+esc(NB.label(NB.byId(p.m),2))+'</div>':'')
           +(p.note?'<p class="tiny" style="margin-top:8px">📌 '+esc(p.note)+'</p>':'')
           +(p.v?'<p class="tiny" style="color:var(--ok)">✅ مراجَع ومعتمَد من '+esc(userName(p.v.by||p.v))+'</p>'
               :'<p class="tiny" style="color:var(--gold)">⚠️ لم يُراجَع بعد'+(p.q?' — خطوط المشجرة أو ملاحظات الكتاب متعارضة':'')+'</p>')
@@ -160,6 +212,7 @@ function viewNasab(u){
       +'<label>اللقب / الاسم المشهور (اختياري)</label><input id="nb-alias">'
       +'<label>الجنس</label><select id="nb-gender"><option value="m">ذكر</option><option value="f">أنثى</option></select>'
       +'<label>الأب</label>'+picker('f', nb.f)
+      +'<label>الأم (اختياري)</label>'+picker('mo', nb.mo)
       +'<label>ملاحظة (اختياري)</label><textarea id="nb-note" placeholder="الأم، الزوجة، معلومة نسبية…"></textarea>'
       +'<div style="height:12px"></div><button class="btn" id="nb-save">حفظ في الشجرة</button></div>';
     const mine = (DATA.nasab||[]).filter(x=>x.by).slice().sort((x,y)=>(y.at||0)-(x.at||0)).slice(0,15);
@@ -193,6 +246,9 @@ function editForm(p,u){
     +'<label>الأب الحالي: '+esc(p.p?NB.byId(p.p)?NB.byId(p.p).n:'—':'لا أب (أصل)')+'</label>'
     +'<input class="nb-in" data-slot="e" placeholder="ابحثي لتغيير الأب…"><div class="nb-res" data-slot="e"></div>'
     +(S.nb.e?'<div class="pill" style="margin-top:6px">الأب الجديد: '+esc(NB.label(NB.byId(S.nb.e),2))+'</div>':'')
+    +'<label>الأم الحالية: '+esc(p.m&&NB.byId(p.m)?NB.byId(p.m).n:'غير مسجَّلة')+'</label>'
+    +'<input class="nb-in" data-slot="em" placeholder="ابحثي لتسجيل الأم أو تغييرها…"><div class="nb-res" data-slot="em"></div>'
+    +(S.nb.em?'<div class="pill" style="margin-top:6px">الأم الجديدة: '+esc(NB.label(NB.byId(S.nb.em),2))+'</div>':'')
     +'<label>ملاحظة</label><textarea id="ed-note">'+esc(p.note||'')+'</textarea>'
     +'<label><input type="checkbox" id="ed-v" style="width:auto" '+(p.v?'checked':'')+'> اعتماد هذا السطر كمراجَع ✅</label>'
     +'<div class="grid2" style="margin-top:10px"><button class="btn sm" data-nbsave="'+esc(p.id)+'">حفظ التصحيح</button>'
@@ -252,7 +308,7 @@ function bindNasab(){
     inp.addEventListener('input', ()=>{
       box.innerHTML = inp.value.trim()? resultList(NB.search(inp.value),'sel') : '';
       box.querySelectorAll('[data-nbsel]').forEach(el=>el.addEventListener('click',()=>{
-        if(slot==='e' && $('#ed-n')) nb.draft={n:val('#ed-n'),a:val('#ed-a'),g:val('#ed-g'),note:val('#ed-note'),v:!!($('#ed-v')&&$('#ed-v').checked)};
+        if((slot==='e'||slot==='em') && $('#ed-n')) nb.draft={n:val('#ed-n'),a:val('#ed-a'),g:val('#ed-g'),note:val('#ed-note'),v:!!($('#ed-v')&&$('#ed-v').checked)};
         nb[slot]=el.dataset.nbsel; render();
       }));
     });
@@ -272,23 +328,24 @@ function bindNasab(){
     const name=val('#nb-name'); if(!name){ toast('اكتب الاسم'); return; }
     if(!nb.f){ toast('اختر الأب'); return; }
     await Store.put('nasab',{ id:uid('nb'), n:name, a:val('#nb-alias')||undefined, g:val('#nb-gender'),
-      p:nb.f, note:val('#nb-note')||undefined, by:me().id, at:Date.now() });
-    nb.f=null; toast('أُضيف إلى الشجرة'); render();
+      p:nb.f, m:nb.mo||undefined, note:val('#nb-note')||undefined, by:me().id, at:Date.now() });
+    nb.f=null; nb.mo=null; toast('أُضيف إلى الشجرة'); render();
   };
-  document.querySelectorAll('[data-nbedit]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=el.dataset.nbedit; nb.report=null; nb.e=null; nb.draft=null; render(); }));
+  document.querySelectorAll('[data-nbedit]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=el.dataset.nbedit; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; render(); }));
   document.querySelectorAll('[data-nbreport]').forEach(el=>el.addEventListener('click',()=>{ nb.report=el.dataset.nbreport; nb.edit=null; render(); }));
-  document.querySelectorAll('[data-nbcancel]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=null; nb.report=null; nb.e=null; nb.draft=null; render(); }));
+  document.querySelectorAll('[data-nbcancel]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=null; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; render(); }));
   document.querySelectorAll('[data-nbsave]').forEach(el=>el.addEventListener('click',async()=>{
     const p = Object.assign({}, NB.byId(el.dataset.nbsave)); if(!p) return;
     const before = p.n+(p.a?' ('+p.a+')':'');
     const nn=val('#ed-n'); if(!nn){ toast('الاسم مطلوب'); return; }
     p.n=nn; p.a=val('#ed-a')||undefined; p.g=val('#ed-g'); p.note=val('#ed-note')||undefined;
     if(nb.e && nb.e!==p.id) p.p=nb.e;
+    if(nb.em && nb.em!==p.id) p.m=nb.em;
     p.v = $('#ed-v') && $('#ed-v').checked ? {by:me().id, at:Date.now()} : undefined;
     if(p.v) p.q = undefined;
     await Store.put('nasab', p);
-    await nbLog(p.id, 'تصحيح: '+before+' ← '+p.n+(p.a?' ('+p.a+')':'')+(nb.e?' · تغيير الأب':'')+(p.v?' · اعتماد':''));
-    nb.edit=null; nb.e=null; nb.draft=null; toast('حُفظ التصحيح'); render();
+    await nbLog(p.id, 'تصحيح: '+before+' ← '+p.n+(p.a?' ('+p.a+')':'')+(nb.e?' · تغيير الأب':'')+(nb.em?' · تسجيل الأم':'')+(p.v?' · اعتماد':''));
+    nb.edit=null; nb.e=null; nb.em=null; nb.draft=null; toast('حُفظ التصحيح'); render();
   }));
   document.querySelectorAll('[data-nbremove]').forEach(el=>el.addEventListener('click',async()=>{
     const id=el.dataset.nbremove;
