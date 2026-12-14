@@ -110,6 +110,11 @@ td.n,th.n{font-variant-numeric:tabular-nums}
   padding:10px 16px;border-radius:12px;font-size:14px;z-index:90;box-shadow:var(--shadow);max-width:90%;text-align:center}
 .cmt{background:var(--bg);border-radius:12px;padding:9px 11px;margin-top:7px;font-size:13.5px}
 .cmt .who{font-weight:700;font-size:12.5px;color:var(--green)}
+.nbpick{position:relative}
+.nb-res{max-height:230px;overflow:auto;margin-top:4px}
+.nb-res:not(:empty){border:1px solid var(--line);border-radius:12px;padding:4px 10px;background:var(--bg)}
+#nb-qres{max-height:340px;overflow:auto;margin-top:8px}
+.tabbar button{font-size:10px}
 .print-only{display:none}
 @media print{
   body{background:#fff;padding:0}
@@ -125,6 +130,7 @@ td.n,th.n{font-variant-numeric:tabular-nums}
 <div id="sheet"></div>
 <div id="toast"></div>
 <script src="config.js"></script>
+<script src="nasab.js"></script>
 <script>
 /* ============ أدوات عامة ============ */
 const $ = s => document.querySelector(s);
@@ -144,8 +150,8 @@ async function sha(txt){ const b=await crypto.subtle.digest('SHA-256', new TextE
 function toast(msg){ const t=$('#toast'); t.innerHTML='<div class="toast">'+esc(msg)+'</div>'; clearTimeout(t._h); t._h=setTimeout(()=>t.innerHTML='',2600); }
 
 /* ============ طبقة البيانات: قاعدة بيانات مشتركة أو تخزين محلي ============ */
-const COLLS = ['users','khs','families','funds','payments','txns','cases','posts','comments','committees'];
-const DATA = { settings:{}, users:[], khs:[], families:[], funds:[], payments:[], txns:[], cases:[], posts:[], comments:[], committees:[] };
+const COLLS = ['users','khs','families','funds','payments','txns','cases','posts','comments','committees','nasab'];
+const DATA = { settings:{}, users:[], khs:[], families:[], funds:[], payments:[], txns:[], cases:[], posts:[], comments:[], committees:[], nasab:[] };
 const CFG = {
   get url(){ return (window.SUPABASE_URL||'').trim() || (localStorage.getItem('tkf_sb_url')||'').trim(); },
   get key(){ return (window.SUPABASE_KEY||'').trim() || (localStorage.getItem('tkf_sb_key')||'').trim(); },
@@ -348,12 +354,14 @@ function shell(u){
   if(S.tab==='home') body = viewHome(u);
   else if(S.tab==='mutual') body = viewMutual(u);
   else if(S.tab==='kh') body = viewKhSpace(u, S.khFilter||kh);
+  else if(S.tab==='nasab') body = viewNasab(u);
   else if(S.tab==='reports') body = viewReports(u);
   else if(S.tab==='me') body = viewProfile(u);
   const tabs = [
     ['home','🏠','الرئيسية',0],
     ['mutual','🕌','التعاضدية',0],
     ['kh','👥','فضاء الفخظ',0],
+    ['nasab','🌳','الأنساب',0],
     ['reports','📊','التقارير',0],
     ['me','⚙️','حسابي',pend]
   ];
@@ -956,6 +964,7 @@ function bind(){
   on('[data-family]','click',e=>openSheet('family:'+e.currentTarget.dataset.family));
   on('[data-fund]','click',e=>openSheet('fund:'+e.currentTarget.dataset.fund));
   on('[data-committee]','click',e=>openSheet('committee:'+e.currentTarget.dataset.committee));
+  if(typeof bindNasab==='function') bindNasab();
   const sy=$('#do-sync'); if(sy) sy.onclick=async()=>{ await Store.sync(false); toast('تم التحديث'); };
   const lo=$('#logout'); if(lo) lo.onclick=()=>{ setMe(null); S.tab='home'; S.authView='login'; render(); };
   const gr=$('#go-register'); if(gr) gr.onclick=()=>{ S.authView='register'; render(); };
@@ -1178,6 +1187,7 @@ async function doRegister(){
 (async function(){
   try{ S.meId = localStorage.getItem('tkf_me')||null; }catch(e){}
   S.authView='login';
+  if(typeof NB!=='undefined') NB.load();
   await Store.init();
 })();
 </script>
