@@ -13,7 +13,7 @@ const NB = {
     return out;
   },
   // كل الأصول من جهة الأب والأم مع المسافة والمسار
-  ancestry(id, maxDepth){
+  ancestry(id, maxDepth, patOnly){
     const m=NB.map(); const seen={}; const q=[{id, d:0, via:null, from:null}];
     while(q.length){
       const cur=q.shift();
@@ -22,7 +22,7 @@ const NB = {
       if(cur.d>=(maxDepth||25)) continue;
       const pr=m[cur.id]; if(!pr) continue;
       if(pr.p && m[pr.p] && seen[pr.p]==null) q.push({id:pr.p, d:cur.d+1, via:'p', from:cur.id});
-      if(pr.m && m[pr.m] && seen[pr.m]==null) q.push({id:pr.m, d:cur.d+1, via:'m', from:cur.id});
+      if(!patOnly && pr.m && m[pr.m] && seen[pr.m]==null) q.push({id:pr.m, d:cur.d+1, via:'m', from:cur.id});
     }
     return seen;
   },
@@ -60,20 +60,22 @@ const NB = {
     const nq=norm(q);
     return all.filter(p=>norm(NB.label(p,3)).includes(nq)).slice(0,40);
   },
-  relation(aId,bId){
+  relation(aId,bId,patOnly){
     const m=NB.map(); const A=m[aId], B=m[bId];
     if(!A||!B) return null;
     if(aId===bId) return {same:true, text:'نفس الشخص'};
-    const sa=NB.ancestry(aId), sb=NB.ancestry(bId);
+    const sa=NB.ancestry(aId,null,patOnly), sb=NB.ancestry(bId,null,patOnly);
     let best=null;
     Object.keys(sa).forEach(k=>{ if(sb[k]!=null){
       const tot=sa[k].d+sb[k].d, mx=Math.max(sa[k].d,sb[k].d);
       if(!best || tot<best.tot || (tot===best.tot && mx<best.mx)) best={id:k, tot, mx, dA:sa[k].d, dB:sb[k].d};
     }});
-    if(!best) return {none:true, text:'لا توجد صلة نسب مسجَّلة بينهما — لا من جهة الأب ولا من جهة الأم (قد يكون أحد الفروع لم يُسجَّل بعد).'};
+    if(!best) return {none:true, text: patOnly
+      ? 'لا توجد صلة مسجَّلة من جهة الأب بينهما.'
+      : 'لا توجد صلة نسب مسجَّلة بينهما — لا من جهة الأب ولا من جهة الأم (قد يكون أحد الفروع لم يُسجَّل بعد).'};
     const pa=NB.pathTo(sa,best.id), pb=NB.pathTo(sb,best.id);
     const lca=m[best.id];
-    return {A,B,lca,dA:best.dA,dB:best.dB,
+    return {A,B,lca,dA:best.dA,dB:best.dB,tot:best.tot,
             stepsA:pa, stepsB:pb,
             viaMother: pa.some(x=>x.via==='m') || pb.some(x=>x.via==='m'),
             text:NB.name(best.dA,best.dB,A,B,lca,pa,pb)};
@@ -153,20 +155,27 @@ function viewNasab(u){
       +'<label>الشخص الثاني</label>'+picker('b', nb.b)
       +'<div style="height:12px"></div><button class="btn" id="nb-go">احسب القرابة</button></div>';
     if(nb.a && nb.b){
-      const r = NB.relation(nb.a, nb.b);
-      if(r){
-        out += '<div class="card" style="border-color:var(--green)"><h2><span class="i">✅</span>النتيجة</h2>'
-          +'<p style="font-size:17px;font-weight:700;color:var(--green)">'+esc(r.text)+'</p>';
-        if(r.stepsA){
-          const anyQ = r.stepsA.concat(r.stepsB).some(x=>{ const pp=NB.byId(x.id); return pp&&pp.q; });
-          out += '<div class="tiny" style="margin-top:8px">الجد المشترك: <b>'+esc(r.lca.n)+'</b>'
-            +(r.viaMother?' <span class="badge gold">الصلة تمر عبر الأم</span>':' <span class="badge">الصلة من جهة الأب</span>')+'</div>'
-            +'<div class="cmt"><div class="who">'+esc(r.A.n)+'</div>'+esc(NB.stepText(r.stepsA))+'</div>'
-            +'<div class="cmt"><div class="who">'+esc(r.B.n)+'</div>'+esc(NB.stepText(r.stepsB))+'</div>';
-          if(anyQ) out += '<p class="tiny" style="color:var(--gold)">⚠️ أحد الأسماء في السلسلة مُعلَّم للمراجعة في الكتاب.</p>';
-        }
-        out += '<div style="height:10px"></div><button class="btn ghost no-print" onclick="window.print()">🖨️ حفظ / مشاركة PDF</button></div>';
-      }
+      const rp = NB.relation(nb.a, nb.b, true);    // من جهة الأب فقط
+      const rb = NB.relation(nb.a, nb.b, false);   // أقرب صلة مهما كانت الجهة
+      const card = (r, title, tone) => {
+        if(!r) return '';
+        let h = '<div class="card"'+(tone?' style="border-color:'+tone+'"':'')+'><h2><span class="i">'+(tone?'✅':'🔗')+'</span>'+esc(title)+'</h2>';
+        if(r.none||r.same){ return h+'<p class="muted">'+esc(r.text)+'</p></div>'; }
+        h += '<p style="font-size:17px;font-weight:700;color:var(--green)">'+esc(r.text)+'</p>'
+          +'<div class="tiny" style="margin-top:8px">الجد المشترك: <b>'+esc(r.lca.n)+'</b> · '
+          +'درجة البعد: '+nf(r.dA)+' و'+nf(r.dB)+' أجيال</div>'
+          +'<div class="cmt"><div class="who">'+esc(r.A.n)+'</div>'+esc(NB.stepText(r.stepsA))+'</div>'
+          +'<div class="cmt"><div class="who">'+esc(r.B.n)+'</div>'+esc(NB.stepText(r.stepsB))+'</div>';
+        const anyQ = r.stepsA.concat(r.stepsB).some(x=>{ const pp=NB.byId(x.id); return pp&&pp.q; });
+        if(anyQ) h += '<p class="tiny" style="color:var(--gold)">⚠️ أحد الأسماء في السلسلة مُعلَّم للمراجعة في الكتاب.</p>';
+        return h+'</div>';
+      };
+      out += card(rp, 'القرابة من جهة الأب', 'var(--green)');
+      if(rb && !rb.same && !rb.none && rb.viaMother && (!rp || rp.none || rb.tot < rp.tot))
+        out += card(rb, 'صلة أقرب تمر عبر الأم', 'var(--gold)');
+      if(rp && rp.none && rb && rb.none)
+        out += '<div class="card"><p class="muted">'+esc(rb.text)+'</p></div>';
+      out += '<button class="btn ghost no-print" onclick="window.print()">🖨️ حفظ / مشاركة PDF</button>';
     }
   }
   if(seg==='tree'){
