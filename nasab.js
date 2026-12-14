@@ -83,16 +83,19 @@ async function nbLog(pid, what){ await Store.put('nblog',{id:uid('lg'), pid, wha
 
 function viewNasab(u){
   if(!Store.ready) return '<div class="card"><div class="empty"><span class="i">⏳</span>جار التحميل…</div></div>';
-  if(!NB.loaded()) return '<div class="card"><div class="empty"><span class="i">🌳</span>لم تُحمَّل شجرة الأنساب بعد'
-    +(canEditNasab(u)?'<p class="tiny">تُحمَّل مرة واحدة في قاعدة البيانات من ملف نسب الكتاب.</p>':'')+'</div></div>';
-  const seg = S.seg.nasab || 'rel';
+  const empty = !NB.loaded();
+  const seg = S.seg.nasab || (empty && isSuper(u) ? 'import' : 'rel');
   const nb = S.nb || (S.nb={});
   const pend = nbPending().length;
   let out = '<div class="seg">'+[['rel','قرابة شخصين'],['tree','بحث وشجرة']]
     .concat(canEditNasab(u)?[['add','إضافة'],['review','المراجعة'+(pend?' ('+nf(pend)+')':'')]]:[])
+    .concat(isSuper(u)?[['import','استيراد']]:[])
     .map(s=>'<button data-seg="nasab:'+s[0]+'" class="'+(seg===s[0]?'on':'')+'">'+s[1]+'</button>').join('')+'</div>';
 
-  if(NB.err) out += '<div class="notice">تعذر تحميل ملف الأنساب: '+esc(NB.err)+'</div>';
+  if(empty && seg!=='import'){
+    return out + '<div class="card"><div class="empty"><span class="i">🌳</span>لم تُحمَّل شجرة الأنساب بعد'
+      +(isSuper(u)?'<p class="tiny">استعملي تبويب «استيراد» لتحميل دفعة الأنساب.</p>':'')+'</div></div>';
+  }
 
   if(seg==='rel'){
     out += '<div class="card"><h2><span class="i">🧭</span>ما القرابة بين شخصين؟</h2>'
@@ -149,6 +152,7 @@ function viewNasab(u){
     }
   }
   if(seg==='review' && canEditNasab(u)) out += reviewView(u);
+  if(seg==='import' && isSuper(u)) out += importView(u);
   if(seg==='add' && canEditNasab(u)){
     out += '<div class="card"><h2><span class="i">➕</span>إضافة شخص إلى الشجرة</h2>'
       +'<p class="muted">الإضافة والتعديل محصوران في المشرف العام ورئيس التعاضدية ورؤساء الأفخاظ.</p>'
@@ -231,6 +235,15 @@ function reviewView(u){
   return out;
 }
 
+function importView(u){
+  return '<div class="card"><h2><span class="i">📥</span>استيراد دفعة أنساب</h2>'
+    +'<p class="muted">للمشرف العام فقط. اختاري ملف الدفعة (بصيغة .json) أو الصقي محتواه، فتُضاف أو تُحدَّث الأسطر دفعة واحدة دون المرور بـ Supabase.</p>'
+    +'<label>ملف الدفعة</label><input type="file" id="im-file" accept=".json,application/json">'
+    +'<label>أو الصقي المحتوى</label><textarea id="im-text" placeholder=\'[{"id":"...","n":"الاسم","p":"معرف الأب"}]\'></textarea>'
+    +'<div style="height:12px"></div><button class="btn" id="im-go">استيراد</button>'
+    +'<div id="im-res"></div>'
+    +'<p class="tiny">الاستيراد لا يحذف شيئا: السطر الموجود يُحدَّث، والجديد يُضاف. وكل ما يُستورد يظهر في «المراجعة» بانتظار الاعتماد.</p></div>';
+}
 function bindNasab(){
   const nb = S.nb || (S.nb={});
   document.querySelectorAll('.nb-in').forEach(inp=>{
@@ -294,6 +307,24 @@ function bindNasab(){
     f.status='done'; f.closedBy=me().id; f.closedAt=Date.now();
     await Store.put('nbfix', f); toast('أُغلق البلاغ'); render();
   }));
+  const imf=$('#im-file'); if(imf) imf.addEventListener('change',async e=>{
+    const f=e.target.files&&e.target.files[0]; if(!f) return;
+    try{ $('#im-text').value = await f.text(); toast('قُرئ الملف — اضغطي استيراد'); }catch(err){ toast('تعذرت قراءة الملف'); }
+  });
+  const img=$('#im-go'); if(img) img.onclick=async()=>{
+    let rows; try{ rows=JSON.parse(val('#im-text')); }catch(e){ toast('المحتوى ليس JSON صالحا'); return; }
+    if(!Array.isArray(rows)){ rows = rows && Array.isArray(rows.persons)? rows.persons : null; }
+    if(!rows||!rows.length){ toast('لا توجد أسطر للاستيراد'); return; }
+    const bad = rows.filter(r=>!r.id||!r.n);
+    if(bad.length){ toast('أسطر ناقصة (id أو الاسم): '+nf(bad.length)); return; }
+    $('#im-res').innerHTML='<div class="pill" style="margin-top:10px">جار الاستيراد…</div>';
+    try{
+      const clean = rows.map(r=>Object.assign({}, r, {src:'book'}));
+      await Store.putMany('nasab', clean);
+      await nbLog('import', 'استيراد دفعة: '+nf(clean.length)+' سطرا');
+      toast('تم استيراد '+nf(clean.length)+' سطرا'); render();
+    }catch(e){ $('#im-res').innerHTML='<div class="notice">تعذر الاستيراد: '+esc(String(e.message||e))+'</div>'; }
+  };
   document.querySelectorAll('[data-nbdel]').forEach(el=>el.addEventListener('click',async()=>{
     await Store.del('nasab', el.dataset.nbdel); toast('حُذف'); render();
   }));

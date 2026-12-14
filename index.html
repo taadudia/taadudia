@@ -249,6 +249,21 @@ const Store = {
     } else this.localSave(coll);
     return obj;
   },
+  async putMany(coll, objs){
+    if(!objs.length) return 0;
+    objs.forEach(o=>{ if(!o.id) o.id=uid(coll.slice(0,2));
+      const i=DATA[coll].findIndex(x=>x.id===o.id); if(i>=0) DATA[coll][i]=o; else DATA[coll].push(o); });
+    if(this.mode==='cloud'){
+      const now=new Date().toISOString();
+      const body = objs.map(o=>{ const {id,...rest}=o; return {coll, id, data:rest, updated_at:now}; });
+      for(let i=0;i<body.length;i+=200){
+        await this.api('app_docs?on_conflict=coll,id', {method:'POST',
+          headers:Object.assign(this.headers(),{'Prefer':'resolution=merge-duplicates,return=minimal'}),
+          body:JSON.stringify(body.slice(i,i+200))});
+      }
+    } else this.localSave(coll);
+    return objs.length;
+  },
   async del(coll, id){
     DATA[coll] = DATA[coll].filter(x=>x.id!==id);
     if(this.mode==='cloud'){
