@@ -372,15 +372,24 @@ function bindNasab(){
     let rows; try{ rows=JSON.parse(val('#im-text')); }catch(e){ toast('المحتوى ليس JSON صالحا'); return; }
     if(!Array.isArray(rows)){ rows = rows && Array.isArray(rows.persons)? rows.persons : null; }
     if(!rows||!rows.length){ toast('لا توجد أسطر للاستيراد'); return; }
-    const bad = rows.filter(r=>!r.id||!r.n);
-    if(bad.length){ toast('أسطر ناقصة (id أو الاسم): '+nf(bad.length)); return; }
+    const cur0 = NB.map();
+    const bad = rows.filter(r=>!r.id || (!r.n && !cur0[r.id]));   // سطر بلا اسم مقبول إن كان تحديثا لشخص موجود
+    if(bad.length){
+      toast('أسطر لا يمكن استيرادها: '+nf(bad.length));
+      $('#im-res').innerHTML='<div class="notice">أسطر ناقصة (بلا معرّف، أو بلا اسم ولا تطابق شخصا موجودا): '
+        +esc(bad.slice(0,6).map(x=>x.id||'(بلا معرّف)').join('، '))+(bad.length>6?' …':'')
+        +'<br>إن كان هذا ملف أمهات أو تصحيحات، استوردي أولا الدفعات التي تحوي هؤلاء الأشخاص.</div>';
+      return;
+    }
     $('#im-res').innerHTML='<div class="pill" style="margin-top:10px">جار الاستيراد…</div>';
     try{
       const cur = NB.map();
       const clean = rows.map(r=>Object.assign({}, cur[r.id]||{}, r, {src:'book'}));  // دمج: الحقول غير المذكورة تبقى كما هي
+      const added = rows.filter(r=>!cur[r.id]).length, updated = clean.length-added;
       await Store.putMany('nasab', clean);
-      await nbLog('import', 'استيراد دفعة: '+nf(clean.length)+' سطرا');
-      toast('تم استيراد '+nf(clean.length)+' سطرا'); render();
+      await nbLog('import', 'استيراد دفعة: '+nf(added)+' جديد و'+nf(updated)+' محدَّث');
+      $('#im-res').innerHTML='<div class="pill" style="margin-top:10px">تم: '+nf(added)+' جديد · '+nf(updated)+' محدَّث</div>';
+      toast('تم الاستيراد: '+nf(added)+' جديد و'+nf(updated)+' محدَّث'); render();
     }catch(e){ $('#im-res').innerHTML='<div class="notice">تعذر الاستيراد: '+esc(String(e.message||e))+'</div>'; }
   };
   document.querySelectorAll('[data-nbdel]').forEach(el=>el.addEventListener('click',async()=>{
