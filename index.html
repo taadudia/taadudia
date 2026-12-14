@@ -80,8 +80,8 @@ textarea{min-height:84px;resize:vertical}
 .tabbar button.on{color:var(--green);font-weight:700}
 .tabbar button .dot{position:absolute;transform:translate(-14px,-4px);background:var(--danger);color:#fff;
   border-radius:999px;font-size:9px;padding:1px 5px;font-weight:700}
-.seg{display:flex;gap:6px;background:var(--line);padding:4px;border-radius:12px;margin-bottom:12px;overflow-x:auto}
-.seg button{flex:1;white-space:nowrap;background:0;border:0;font:inherit;font-size:13px;padding:8px 10px;border-radius:9px;color:var(--muted);cursor:pointer}
+.seg{display:flex;flex-wrap:wrap;gap:6px;background:var(--line);padding:4px;border-radius:12px;margin-bottom:12px}
+.seg button{flex:1 1 auto;min-width:fit-content;white-space:nowrap;background:0;border:0;font:inherit;font-size:13px;padding:8px 10px;border-radius:9px;color:var(--muted);cursor:pointer}
 .seg button.on{background:var(--card);color:var(--ink);font-weight:700;box-shadow:var(--shadow)}
 .sheet{position:fixed;inset:0;z-index:60;background:rgba(8,20,16,.45);display:flex;align-items:flex-end;justify-content:center}
 .sheet .inner{background:var(--card);width:100%;max-width:720px;border-radius:20px 20px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));
@@ -129,8 +129,8 @@ td.n,th.n{font-variant-numeric:tabular-nums}
 <div id="app"><div class="empty" style="padding-top:40vh"><span class="i">⏳</span>جار التحميل…</div></div>
 <div id="sheet"></div>
 <div id="toast"></div>
-<script src="config.js"></script>
-<script src="nasab.js"></script>
+<script src="config.js?v=1797252495"></script>
+<script src="nasab.js?v=1797252495"></script>
 <script>
 /* ============ أدوات عامة ============ */
 const $ = s => document.querySelector(s);
