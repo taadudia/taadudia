@@ -76,7 +76,10 @@ const NB = {
 };
 
 /* ===== الواجهة ===== */
-function canEditNasab(u){ return isSuper(u) || isMutualHead(u) || isKhHead(u); }
+function canEditNasab(u){ return isSuper(u) || isMutualHead(u) || isKhHead(u) || has(u,R.NASAB); }
+function nbPending(){ return (DATA.nbfix||[]).filter(f=>f.status==='open'); }
+function nbUnverified(){ return NB.all().filter(p=>!p.v); }
+async function nbLog(pid, what){ await Store.put('nblog',{id:uid('lg'), pid, what, by:me().id, at:Date.now()}); }
 
 function viewNasab(u){
   if(!Store.ready) return '<div class="card"><div class="empty"><span class="i">⏳</span>جار التحميل…</div></div>';
@@ -84,7 +87,9 @@ function viewNasab(u){
     +(canEditNasab(u)?'<p class="tiny">تُحمَّل مرة واحدة في قاعدة البيانات من ملف نسب الكتاب.</p>':'')+'</div></div>';
   const seg = S.seg.nasab || 'rel';
   const nb = S.nb || (S.nb={});
-  let out = '<div class="seg">'+[['rel','قرابة شخصين'],['tree','بحث وشجرة']].concat(canEditNasab(u)?[['add','إضافة']]:[])
+  const pend = nbPending().length;
+  let out = '<div class="seg">'+[['rel','قرابة شخصين'],['tree','بحث وشجرة']]
+    .concat(canEditNasab(u)?[['add','إضافة'],['review','المراجعة'+(pend?' ('+nf(pend)+')':'')]]:[])
     .map(s=>'<button data-seg="nasab:'+s[0]+'" class="'+(seg===s[0]?'on':'')+'">'+s[1]+'</button>').join('')+'</div>';
 
   if(NB.err) out += '<div class="notice">تعذر تحميل ملف الأنساب: '+esc(NB.err)+'</div>';
@@ -123,7 +128,8 @@ function viewNasab(u){
         out += '<div class="card"><h2><span class="i">👤</span>'+esc(p.n)+(p.a?' <span class="badge gold">'+esc(p.a)+'</span>':'')+'</h2>'
           +'<div class="pill">'+esc(line.map(x=>x.n).join(' ابن '))+'</div>'
           +(p.note?'<p class="tiny" style="margin-top:8px">📌 '+esc(p.note)+'</p>':'')
-          +(p.q?'<p class="tiny" style="color:var(--gold)">⚠️ هذا السطر يحتاج مراجعة مع الكتاب.</p>':'')
+          +(p.v?'<p class="tiny" style="color:var(--ok)">✅ مراجَع ومعتمَد من '+esc(userName(p.v.by||p.v))+'</p>'
+              :'<p class="tiny" style="color:var(--gold)">⚠️ لم يُراجَع بعد'+(p.q?' — خطوط المشجرة أو ملاحظات الكتاب متعارضة':'')+'</p>')
           +(p.pg?'<p class="tiny">المصدر: صفحة '+nf(p.pg)+' من الكتاب</p>':'')
           +(p.by?'<p class="tiny">أُضيف داخل التطبيق بواسطة '+esc(userName(p.by))+'</p>':'')
           +'<h3 style="font-size:14px;margin-top:12px">الأبناء ('+nf(kids.length)+')</h3>'
@@ -132,10 +138,17 @@ function viewNasab(u){
              +'<div class="tiny">'+nf(NB.children(k.id).length)+' من الأبناء</div></div></div>').join('')
             : '<div class="empty">لا توجد ذرية مسجَّلة</div>')
           +'<div class="grid2" style="margin-top:10px"><button class="btn sm sec" data-nbpick="a:'+esc(p.id)+'">اجعله الطرف الأول</button>'
-          +'<button class="btn sm sec" data-nbpick="b:'+esc(p.id)+'">اجعله الطرف الثاني</button></div></div>';
+          +'<button class="btn sm sec" data-nbpick="b:'+esc(p.id)+'">اجعله الطرف الثاني</button></div>'
+          +'<div class="grid2" style="margin-top:8px">'
+          +(canEditNasab(u)?'<button class="btn sm" data-nbedit="'+esc(p.id)+'">✏️ تصحيح</button>':'')
+          +'<button class="btn sm ghost" data-nbreport="'+esc(p.id)+'">🚩 الإبلاغ عن خطأ</button></div>'
+          +(S.nb.edit===p.id? editForm(p,u):'')
+          +(S.nb.report===p.id? reportForm(p):'')
+          +'</div>';
       }
     }
   }
+  if(seg==='review' && canEditNasab(u)) out += reviewView(u);
   if(seg==='add' && canEditNasab(u)){
     out += '<div class="card"><h2><span class="i">➕</span>إضافة شخص إلى الشجرة</h2>'
       +'<p class="muted">الإضافة والتعديل محصوران في المشرف العام ورئيس التعاضدية ورؤساء الأفخاظ.</p>'
@@ -165,6 +178,59 @@ function resultList(list, mode){
     +'<div class="av">'+(p.g==='f'?'♀':'♂')+'</div><div class="bd"><div class="t">'+esc(p.n)+(p.a?' ('+esc(p.a)+')':'')+'</div>'
     +'<div class="tiny">'+esc(NB.chain(p,3))+'</div></div></div>').join('');
 }
+
+function editForm(p,u){
+  const d = S.nb.draft || {};
+  p = Object.assign({}, p, d.n!=null?{n:d.n,a:d.a,g:d.g,note:d.note,v:d.v?(p.v||1):undefined}:{});
+  return '<div class="card" style="border-color:var(--green);margin-top:10px"><h2><span class="i">✏️</span>تصحيح البيانات</h2>'
+    +'<label>الاسم</label><input id="ed-n" value="'+esc(p.n||'')+'">'
+    +'<label>اللقب</label><input id="ed-a" value="'+esc(p.a||'')+'">'
+    +'<label>الجنس</label><select id="ed-g"><option value="m"'+(p.g!=='f'?' selected':'')+'>ذكر</option><option value="f"'+(p.g==='f'?' selected':'')+'>أنثى</option></select>'
+    +'<label>الأب الحالي: '+esc(p.p?NB.byId(p.p)?NB.byId(p.p).n:'—':'لا أب (أصل)')+'</label>'
+    +'<input class="nb-in" data-slot="e" placeholder="ابحثي لتغيير الأب…"><div class="nb-res" data-slot="e"></div>'
+    +(S.nb.e?'<div class="pill" style="margin-top:6px">الأب الجديد: '+esc(NB.label(NB.byId(S.nb.e),2))+'</div>':'')
+    +'<label>ملاحظة</label><textarea id="ed-note">'+esc(p.note||'')+'</textarea>'
+    +'<label><input type="checkbox" id="ed-v" style="width:auto" '+(p.v?'checked':'')+'> اعتماد هذا السطر كمراجَع ✅</label>'
+    +'<div class="grid2" style="margin-top:10px"><button class="btn sm" data-nbsave="'+esc(p.id)+'">حفظ التصحيح</button>'
+    +'<button class="btn sm ghost" data-nbcancel="1">إلغاء</button></div>'
+    +'<div style="height:8px"></div><button class="btn sm warn" data-nbremove="'+esc(p.id)+'">🗑️ حذف هذا الشخص من الشجرة</button>'
+    +'<p class="tiny">الحذف يُمنع إذا كان له أبناء مسجَّلون.</p></div>';
+}
+function reportForm(p){
+  return '<div class="card" style="border-color:var(--gold);margin-top:10px"><h2><span class="i">🚩</span>الإبلاغ عن خطأ</h2>'
+    +'<p class="tiny">يصل بلاغك إلى مراجعي الأنساب لاعتماده أو رفضه.</p>'
+    +'<label>ما الخطأ؟</label><textarea id="rp-t" placeholder="مثال: الاسم الصحيح محمذن وليس محمدن، أو: أبوه هو فلان"></textarea>'
+    +'<div class="grid2" style="margin-top:10px"><button class="btn sm" data-nbsend="'+esc(p.id)+'">إرسال البلاغ</button>'
+    +'<button class="btn sm ghost" data-nbcancel="1">إلغاء</button></div></div>';
+}
+function reviewView(u){
+  const fixes = (DATA.nbfix||[]).slice().sort((a,b)=>(b.at||0)-(a.at||0));
+  const open = fixes.filter(f=>f.status==='open');
+  const un = nbUnverified();
+  const logs = (DATA.nblog||[]).slice().sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,20);
+  let out = '<div class="grid3" style="margin-bottom:12px">'
+    +'<div class="stat gold"><b>'+nf(open.length)+'</b><span>بلاغات مفتوحة</span></div>'
+    +'<div class="stat"><b>'+nf(un.length)+'</b><span>لم تُراجَع</span></div>'
+    +'<div class="stat green"><b>'+nf(NB.all().length-un.length)+'</b><span>معتمَدة</span></div></div>';
+  out += '<div class="card"><h2><span class="i">🚩</span>بلاغات الأعضاء</h2>'
+    +(open.length? open.map(f=>'<div class="item"><div class="av">🚩</div><div class="bd">'
+        +'<div class="t">'+esc(NB.byId(f.pid)?NB.label(NB.byId(f.pid),2):'(محذوف)')+'</div>'
+        +'<div class="tiny">'+esc(f.text)+'</div><div class="tiny">'+esc(userName(f.by))+' · '+esc(dateLabel(f.at))+'</div>'
+        +'<div class="grid2" style="margin-top:6px"><button class="btn sm sec" data-nbopen="'+esc(f.pid)+'">فتح السطر</button>'
+        +'<button class="btn sm ghost" data-nbclose="'+esc(f.id)+'">تم / إغلاق</button></div></div></div>').join('')
+      : '<div class="empty"><span class="i">✅</span>لا توجد بلاغات مفتوحة</div>')+'</div>';
+  out += '<div class="card"><h2><span class="i">⚠️</span>أسطر تنتظر الاعتماد ('+nf(un.length)+')</h2>'
+    + un.slice(0,60).map(x=>'<div class="item" data-nbopen="'+esc(x.id)+'"><div class="av">'+(x.q?'⚠️':'•')+'</div>'
+      +'<div class="bd"><div class="t">'+esc(x.n)+(x.a?' ('+esc(x.a)+')':'')+'</div>'
+      +'<div class="tiny">'+esc(NB.chain(x,2))+(x.pg?' · ص'+nf(x.pg):'')+'</div></div></div>').join('')
+    + (un.length>60?'<p class="tiny">… و'+nf(un.length-60)+' غيرها</p>':'')
+    + (un.length?'':'<div class="empty">كل الأسطر معتمدة 🎉</div>')+'</div>';
+  if(logs.length) out += '<div class="card"><h2><span class="i">🕘</span>آخر التعديلات</h2>'
+    + logs.map(l=>'<div class="item"><div class="av">📝</div><div class="bd"><div class="t">'+esc(l.what)+'</div>'
+      +'<div class="tiny">'+esc(userName(l.by))+' · '+esc(dateLabel(l.at))+'</div></div></div>').join('')+'</div>';
+  return out;
+}
+
 function bindNasab(){
   const nb = S.nb || (S.nb={});
   document.querySelectorAll('.nb-in').forEach(inp=>{
@@ -173,6 +239,7 @@ function bindNasab(){
     inp.addEventListener('input', ()=>{
       box.innerHTML = inp.value.trim()? resultList(NB.search(inp.value),'sel') : '';
       box.querySelectorAll('[data-nbsel]').forEach(el=>el.addEventListener('click',()=>{
+        if(slot==='e' && $('#ed-n')) nb.draft={n:val('#ed-n'),a:val('#ed-a'),g:val('#ed-g'),note:val('#ed-note'),v:!!($('#ed-v')&&$('#ed-v').checked)};
         nb[slot]=el.dataset.nbsel; render();
       }));
     });
@@ -195,6 +262,38 @@ function bindNasab(){
       p:nb.f, note:val('#nb-note')||undefined, by:me().id, at:Date.now() });
     nb.f=null; toast('أُضيف إلى الشجرة'); render();
   };
+  document.querySelectorAll('[data-nbedit]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=el.dataset.nbedit; nb.report=null; nb.e=null; nb.draft=null; render(); }));
+  document.querySelectorAll('[data-nbreport]').forEach(el=>el.addEventListener('click',()=>{ nb.report=el.dataset.nbreport; nb.edit=null; render(); }));
+  document.querySelectorAll('[data-nbcancel]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=null; nb.report=null; nb.e=null; nb.draft=null; render(); }));
+  document.querySelectorAll('[data-nbsave]').forEach(el=>el.addEventListener('click',async()=>{
+    const p = Object.assign({}, NB.byId(el.dataset.nbsave)); if(!p) return;
+    const before = p.n+(p.a?' ('+p.a+')':'');
+    const nn=val('#ed-n'); if(!nn){ toast('الاسم مطلوب'); return; }
+    p.n=nn; p.a=val('#ed-a')||undefined; p.g=val('#ed-g'); p.note=val('#ed-note')||undefined;
+    if(nb.e && nb.e!==p.id) p.p=nb.e;
+    p.v = $('#ed-v') && $('#ed-v').checked ? {by:me().id, at:Date.now()} : undefined;
+    if(p.v) p.q = undefined;
+    await Store.put('nasab', p);
+    await nbLog(p.id, 'تصحيح: '+before+' ← '+p.n+(p.a?' ('+p.a+')':'')+(nb.e?' · تغيير الأب':'')+(p.v?' · اعتماد':''));
+    nb.edit=null; nb.e=null; nb.draft=null; toast('حُفظ التصحيح'); render();
+  }));
+  document.querySelectorAll('[data-nbremove]').forEach(el=>el.addEventListener('click',async()=>{
+    const id=el.dataset.nbremove;
+    if(NB.children(id).length){ toast('لا يمكن الحذف: له أبناء مسجَّلون'); return; }
+    const p=NB.byId(id);
+    await Store.del('nasab', id); await nbLog(id, 'حذف: '+(p?p.n:id));
+    nb.edit=null; nb.person=null; toast('حُذف من الشجرة'); render();
+  }));
+  document.querySelectorAll('[data-nbsend]').forEach(el=>el.addEventListener('click',async()=>{
+    const t=val('#rp-t'); if(!t){ toast('اكتبي الخطأ'); return; }
+    await Store.put('nbfix',{id:uid('fx'), pid:el.dataset.nbsend, text:t, status:'open', by:me().id, at:Date.now()});
+    nb.report=null; toast('أُرسل البلاغ إلى المراجعين'); render();
+  }));
+  document.querySelectorAll('[data-nbclose]').forEach(el=>el.addEventListener('click',async()=>{
+    const f=(DATA.nbfix||[]).find(x=>x.id===el.dataset.nbclose); if(!f) return;
+    f.status='done'; f.closedBy=me().id; f.closedAt=Date.now();
+    await Store.put('nbfix', f); toast('أُغلق البلاغ'); render();
+  }));
   document.querySelectorAll('[data-nbdel]').forEach(el=>el.addEventListener('click',async()=>{
     await Store.del('nasab', el.dataset.nbdel); toast('حُذف'); render();
   }));

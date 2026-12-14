@@ -150,8 +150,8 @@ async function sha(txt){ const b=await crypto.subtle.digest('SHA-256', new TextE
 function toast(msg){ const t=$('#toast'); t.innerHTML='<div class="toast">'+esc(msg)+'</div>'; clearTimeout(t._h); t._h=setTimeout(()=>t.innerHTML='',2600); }
 
 /* ============ طبقة البيانات: قاعدة بيانات مشتركة أو تخزين محلي ============ */
-const COLLS = ['users','khs','families','funds','payments','txns','cases','posts','comments','committees','nasab'];
-const DATA = { settings:{}, users:[], khs:[], families:[], funds:[], payments:[], txns:[], cases:[], posts:[], comments:[], committees:[], nasab:[] };
+const COLLS = ['users','khs','families','funds','payments','txns','cases','posts','comments','committees','nasab','nbfix','nblog'];
+const DATA = { settings:{}, users:[], khs:[], families:[], funds:[], payments:[], txns:[], cases:[], posts:[], comments:[], committees:[], nasab:[], nbfix:[], nblog:[] };
 const CFG = {
   get url(){ return (window.SUPABASE_URL||'').trim() || (localStorage.getItem('tkf_sb_url')||'').trim(); },
   get key(){ return (window.SUPABASE_KEY||'').trim() || (localStorage.getItem('tkf_sb_key')||'').trim(); },
@@ -283,7 +283,7 @@ function setMe(id){ S.meId=id; try{ localStorage.setItem('tkf_me', id||''); }cat
 /* ============ الصلاحيات ============ */
 const R = {
   SUPER:'super', MUTUAL:'mutual_head', KH:'kh_head',
-  FIN_H:'finance_head', FIN_M:'finance_member', SOC_H:'social_head', SOC_M:'social_member'
+  FIN_H:'finance_head', FIN_M:'finance_member', SOC_H:'social_head', SOC_M:'social_member', NASAB:'nasab_editor'
 };
 function roles(u){ return (u && Array.isArray(u.roles)) ? u.roles : []; }
 function has(u, r){ return roles(u).includes(r); }
@@ -303,6 +303,7 @@ function roleLabels(u){
   DATA.khs.filter(k=>k.headUserId===u.id).forEach(k=>out.push('رئيس '+k.name));
   if(has(u,R.FIN_H)) out.push('مسؤول لجنة المالية');
   else if(has(u,R.FIN_M)) out.push('عضو لجنة المالية');
+  if(has(u,R.NASAB)) out.push('مراجع الأنساب');
   if(has(u,R.SOC_H)) out.push('مسؤول اللجنة الاجتماعية');
   else if(has(u,R.SOC_M)) out.push('عضو اللجنة الاجتماعية');
   DATA.committees.forEach(c=>{ if(c.headUserId===u.id) out.push('مسؤول '+c.name); else if((c.memberIds||[]).includes(u.id)) out.push('عضو '+c.name); });
@@ -721,6 +722,7 @@ function viewProfile(u){
     +'<button class="btn sm" data-sheet="assign:'+R.MUTUAL+'">تعيين رئيس التعاضدية</button>'
     +'<button class="btn sm sec" data-sheet="khheads">تعيين رؤساء الأفخاظ</button>'
     +'<button class="btn sm ghost" data-sheet="khs">إدارة الأفخاظ</button>'
+    +'<button class="btn sm ghost" data-sheet="nasabeditors">مراجعو الأنساب</button>'
     +'<button class="btn sm ghost" data-sheet="setup">إعدادات التعاضدية</button>'
     +'</div></div>';
   if(isMutualHead(u)) out += '<div class="card"><h2><span class="i">🏛️</span>إدارة رئيس التعاضدية</h2><div class="grid2">'
@@ -840,6 +842,12 @@ function renderSheet(){
         +'<div class="chips">'+act.map(x=>'<button class="chip '+((cm.memberIds||[]).includes(x.id)?'on':'')+'" data-ccmem="'+esc(cm.id)+'" data-user="'+esc(x.id)+'">'+esc(x.fullName)+'</button>').join('')+'</div>'
         +'<div style="height:14px"></div><button class="btn warn" data-ccdel="'+esc(cm.id)+'">حذف اللجنة</button>');
     }
+  }
+  else if(kind==='nasabeditors'){
+    html = sheetWrap('مراجعو الأنساب',
+      '<p class="muted">المراجع يستطيع تصحيح الأسماء وتعديل الشجرة واعتماد التصحيحات المقترحة. اضغطي على الاسم لمنح الصلاحية أو سحبها.</p>'
+      +'<div class="chips">'+act.map(x=>'<button class="chip '+(has(x,R.NASAB)?'on':'')+'" data-togglemem="'+esc(x.id)+'" data-role="'+esc(R.NASAB)+'">'+esc(x.fullName)+'</button>').join('')+'</div>'
+      +'<p class="tiny">المشرف العام ورئيس التعاضدية ورؤساء الأفخاظ لديهم هذه الصلاحية تلقائيا.</p>');
   }
   else if(kind==='newcommittee'){
     html = sheetWrap('لجنة جديدة',
