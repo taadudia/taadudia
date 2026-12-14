@@ -298,7 +298,7 @@ function importView(u){
     +'<label>أو الصقي المحتوى</label><textarea id="im-text" placeholder=\'[{"id":"...","n":"الاسم","p":"معرف الأب"}]\'></textarea>'
     +'<div style="height:12px"></div><button class="btn" id="im-go">استيراد</button>'
     +'<div id="im-res"></div>'
-    +'<p class="tiny">الاستيراد لا يحذف شيئا: السطر الموجود يُحدَّث، والجديد يُضاف. وكل ما يُستورد يظهر في «المراجعة» بانتظار الاعتماد.</p></div>';
+    +'<p class="tiny">الاستيراد لا يحذف شيئا: السطر الموجود تُدمج فيه الحقول الجديدة فقط، والجديد يُضاف. وكل ما يُستورد يظهر في «المراجعة» بانتظار الاعتماد.</p></div>';
 }
 function bindNasab(){
   const nb = S.nb || (S.nb={});
@@ -376,7 +376,8 @@ function bindNasab(){
     if(bad.length){ toast('أسطر ناقصة (id أو الاسم): '+nf(bad.length)); return; }
     $('#im-res').innerHTML='<div class="pill" style="margin-top:10px">جار الاستيراد…</div>';
     try{
-      const clean = rows.map(r=>Object.assign({}, r, {src:'book'}));
+      const cur = NB.map();
+      const clean = rows.map(r=>Object.assign({}, cur[r.id]||{}, r, {src:'book'}));  // دمج: الحقول غير المذكورة تبقى كما هي
       await Store.putMany('nasab', clean);
       await nbLog('import', 'استيراد دفعة: '+nf(clean.length)+' سطرا');
       toast('تم استيراد '+nf(clean.length)+' سطرا'); render();
