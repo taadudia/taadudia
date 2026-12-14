@@ -159,6 +159,29 @@ const CFG = {
   save(u,k){ try{ localStorage.setItem('tkf_sb_url',u); localStorage.setItem('tkf_sb_key',k); }catch(e){} },
   clear(){ try{ localStorage.removeItem('tkf_sb_url'); localStorage.removeItem('tkf_sb_key'); }catch(e){} }
 };
+const AUTH = {
+  token:null, refresh:null, uid:null, ready:false,
+  mail(phone){ return String(phone).replace(/\D/g,'') + '@taadudia.app'; },
+  base(){ return CFG.url.replace(/\/+$/,'') + '/auth/v1'; },
+  save(){ try{ localStorage.setItem('tkf_rt', AUTH.refresh||''); }catch(e){} },
+  async call(path, body){
+    const r = await fetch(AUTH.base()+path, {method:'POST', headers:{'apikey':CFG.key,'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error_description || j.msg || j.message || ('خطأ '+r.status));
+    return j;
+  },
+  set(j){ if(!j||!j.access_token) return false;
+    AUTH.token=j.access_token; AUTH.refresh=j.refresh_token; AUTH.uid=(j.user&&j.user.id)||AUTH.uid; AUTH.save(); return true; },
+  async signUp(phone, password){ return AUTH.set(await AUTH.call('/signup', {email:AUTH.mail(phone), password})); },
+  async signIn(phone, password){ return AUTH.set(await AUTH.call('/token?grant_type=password', {email:AUTH.mail(phone), password})); },
+  async restore(){
+    let rt=null; try{ rt=localStorage.getItem('tkf_rt'); }catch(e){}
+    if(!rt||!CFG.on) { AUTH.ready=true; return false; }
+    try{ const ok = AUTH.set(await AUTH.call('/token?grant_type=refresh_token', {refresh_token:rt})); AUTH.ready=true; return ok; }
+    catch(e){ AUTH.token=null; AUTH.refresh=null; AUTH.save(); AUTH.ready=true; return false; }
+  },
+  out(){ AUTH.token=null; AUTH.refresh=null; AUTH.uid=null; AUTH.save(); }
+};
 const Store = {
   mode:'local', ready:false, syncing:false, lastHash:'', timer:null,
   key(c){ return 'tkf_'+c; },
@@ -168,7 +191,8 @@ const Store = {
   headers(){
     const h = { 'apikey':CFG.key, 'Content-Type':'application/json' };
     // المفاتيح الجديدة (sb_publishable_…) ليست JWT وتُرسل في apikey فقط؛ المفاتيح القديمة تحتاج Authorization أيضا
-    if(/^eyJ/.test(CFG.key)) h['Authorization'] = 'Bearer '+CFG.key;
+    if(AUTH.token) h['Authorization'] = 'Bearer '+AUTH.token;
+    else if(/^eyJ/.test(CFG.key)) h['Authorization'] = 'Bearer '+CFG.key;
     return h;
   },
   async api(path, opts){
@@ -386,7 +410,7 @@ function viewLogin(){
     +(first?'<div class="notice">لا يوجد أي حساب بعد. <b>أول حساب يُفتح يصبح المشرف العام (super admin)</b> ويتولى توزيع الصلاحيات.</div>':'')
     +'<div class="card">'
     +'<label>رقم الهاتف</label><input id="lg-phone" inputmode="tel" placeholder="مثال: 22334455">'
-    +'<label>الرمز السري (4 أرقام)</label><input id="lg-pin" type="password" inputmode="numeric" maxlength="6" placeholder="••••">'
+    +'<label>كلمة السر</label><input id="lg-pin" type="password" placeholder="••••••">'
     +'<div style="height:14px"></div><button class="btn" id="do-login">دخول</button>'
     +'<div style="height:8px"></div><button class="btn ghost" id="go-register">فتح حساب جديد</button>'
     +'</div>'
@@ -420,7 +444,7 @@ function viewRegister(){
       : '<input id="rg-khnew" placeholder="اكتب اسم الفخظ"><p class="tiny">لا توجد أفخاظ مسجلة بعد؛ سيُنشأ هذا الفخظ.</p>')
     +'<label>العائلة</label><select id="rg-fam"><option value="__new">— عائلة جديدة —</option></select>'
     +'<div id="rg-famnew-wrap"><label>اسم العائلة</label><input id="rg-famnew" placeholder="مثال: عائلة محمد ولد أحمد"></div>'
-    +'<label>رمز سري (4 أرقام)</label><input id="rg-pin" type="password" inputmode="numeric" maxlength="6" placeholder="••••">'
+    +'<label>كلمة السر (6 رموز على الأقل)</label><input id="rg-pin" type="password" placeholder="••••••">'
     +'<div style="height:14px"></div><button class="btn" id="do-register">إرسال طلب فتح الحساب</button>'
     +'<div style="height:8px"></div><button class="btn ghost" id="go-login">لدي حساب</button>'
     +'</div></div>';
@@ -966,7 +990,7 @@ function bind(){
   on('[data-committee]','click',e=>openSheet('committee:'+e.currentTarget.dataset.committee));
   if(typeof bindNasab==='function') bindNasab();
   const sy=$('#do-sync'); if(sy) sy.onclick=async()=>{ await Store.sync(false); toast('تم التحديث'); };
-  const lo=$('#logout'); if(lo) lo.onclick=()=>{ setMe(null); S.tab='home'; S.authView='login'; render(); };
+  const lo=$('#logout'); if(lo) lo.onclick=()=>{ AUTH.out(); setMe(null); S.tab='home'; S.authView='login'; render(); };
   const gr=$('#go-register'); if(gr) gr.onclick=()=>{ S.authView='register'; render(); };
   const gl=$('#go-login'); if(gl) gl.onclick=()=>{ S.authView='login'; render(); };
   const gc=$('#go-config'); if(gc) gc.onclick=()=>{ S.authView='config'; render(); };
@@ -1155,27 +1179,52 @@ function bindSheet(){
 }
 
 /* ============ الدخول / التسجيل ============ */
+function authMsg(e){
+  const t=String(e&&e.message||e);
+  if(/Invalid login/i.test(t)) return 'رقم الهاتف أو كلمة السر غير صحيحة';
+  if(/already registered/i.test(t)) return 'هذا الرقم مسجّل سابقا — سجّلي الدخول';
+  if(/at least|Password should/i.test(t)) return 'كلمة السر قصيرة: 6 رموز على الأقل';
+  if(/Failed to fetch|NetworkError|Load failed/i.test(t)) return 'تعذر الاتصال بالخادم — تحققي من اتصال الإنترنت';
+  if(/Email.*invalid|invalid format/i.test(t)) return 'رقم الهاتف غير صالح';
+  return 'تعذر إتمام العملية: '+t;
+}
 async function doLogin(){
-  const ph=val('#lg-phone'), pin=val('#lg-pin');
-  if(!ph||!pin){ toast('أدخل الهاتف والرمز'); return; }
+  const ph=val('#lg-phone'), pw=val('#lg-pin');
+  if(!ph||!pw){ toast('أدخلي الهاتف وكلمة السر'); return; }
+  if(Store.mode==='cloud'){
+    toast('جار التحقق…');
+    try{ await AUTH.signIn(ph,pw); }catch(e){ toast(authMsg(e)); return; }
+    await Store.sync(false);
+    let u = DATA.users.find(x=>x.authId===AUTH.uid) || DATA.users.find(x=>String(x.phone)===ph);
+    if(!u){ toast('لا يوجد ملف عضو بهذا الرقم — افتحي حسابا جديدا'); AUTH.out(); return; }
+    if(u.authId!==AUTH.uid){ u.authId=AUTH.uid; await Store.put('users',u); }
+    setMe(u.id); S.tab='home'; render(); return;
+  }
   const u=DATA.users.find(x=>String(x.phone)===ph);
   if(!u){ toast('لا يوجد حساب بهذا الرقم'); return; }
-  const h=await sha(pin);
-  if(u.pin!==h){ toast('الرمز السري غير صحيح'); return; }
+  if(u.pin!==await sha(pw)){ toast('كلمة السر غير صحيحة'); return; }
   setMe(u.id); S.tab='home'; render();
 }
 async function doRegister(){
-  const name=val('#rg-name'), ph=val('#rg-phone'), age=num('#rg-age'), pin=val('#rg-pin');
-  if(!name||!ph||!age||!pin){ toast('أكمل جميع الحقول'); return; }
+  const name=val('#rg-name'), ph=val('#rg-phone'), age=num('#rg-age'), pw=val('#rg-pin');
+  if(!name||!ph||!age||!pw){ toast('أكملي جميع الحقول'); return; }
+  if(Store.mode==='cloud' && pw.length<6){ toast('كلمة السر: 6 رموز على الأقل'); return; }
   if(DATA.users.some(x=>String(x.phone)===ph)){ toast('هذا الرقم مسجل سابقا'); return; }
+  if(Store.mode==='cloud'){
+    toast('جار إنشاء الحساب…');
+    try{ await AUTH.signUp(ph,pw); }catch(e){ toast(authMsg(e)); return; }
+    if(!AUTH.token){ try{ await AUTH.signIn(ph,pw); }catch(e){ toast('أُنشئ الحساب، سجّلي الدخول الآن'); S.authView='login'; render(); return; } }
+    await Store.sync(false);
+  }
   let khId = val('#rg-kh');
-  if(!khId){ const n=val('#rg-khnew'); if(!n){ toast('حدد الفخظ'); return; }
+  if(!khId){ const n=val('#rg-khnew'); if(!n){ toast('حددي الفخظ'); return; }
     const k=await Store.put('khs',{id:uid('kh'), name:n, at:Date.now()}); khId=k.id; }
   const famSel = val('#rg-fam'); let familyId=null, familyRequest='';
   if(famSel && famSel!=='__new') familyId=famSel; else familyRequest = val('#rg-famnew') || ('عائلة '+name);
   const first = DATA.users.length===0;
   const u={ id:uid('us'), fullName:name, phone:ph, age, khId, familyId, familyRequest,
-    pin:await sha(pin), roles: first?[R.SUPER]:[], status: first?'active':'pending', at:Date.now() };
+    authId: AUTH.uid || undefined, pin: Store.mode==='cloud'? undefined : await sha(pw),
+    roles: first?[R.SUPER]:[], status: first?'active':'pending', at:Date.now() };
   if(first && familyRequest){ const f=await Store.put('families',{id:uid('fa'), name:familyRequest, khId, at:Date.now()}); u.familyId=f.id; }
   await Store.put('users',u);
   if(first){ const kk=DATA.khs.find(k=>k.id===khId); if(kk && !kk.headUserId){ kk.headUserId=u.id; await Store.put('khs',kk); } }
@@ -1188,6 +1237,7 @@ async function doRegister(){
   try{ S.meId = localStorage.getItem('tkf_me')||null; }catch(e){}
   S.authView='login';
   if(typeof NB!=='undefined') NB.load();
+  if(CFG.on) await AUTH.restore();
   await Store.init();
 })();
 </script>
