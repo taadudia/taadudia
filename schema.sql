@@ -27,14 +27,15 @@ create policy "app_update" on public.app_docs for update to anon, authenticated 
 create policy "app_delete" on public.app_docs for delete to anon, authenticated using (true);
 
 -- =========================================================
---  البيانات الأولية: الأفخاظ الخمسة + الإعدادات
+--  البيانات الأولية: الأفخاظ + الإعدادات
 -- =========================================================
 insert into public.app_docs (coll, id, data) values
   ('khs','kh_yahya',        '{"name":"أهل يحي آن أبوبك"}'),
   ('khs','kh_abhanz',       '{"name":"أهل أبهنض"}'),
   ('khs','kh_mhainia',      '{"name":"أهل محينية"}'),
   ('khs','kh_mohamedlamine','{"name":"أهل محمدالأمين"}'),
-  ('khs','kh_douf',         '{"name":"أهل الدوف"}')
+  ('khs','kh_douf',         '{"name":"أهل الدوف"}'),
+  ('khs','kh_messa',        '{"name":"أهل مسه"}')
 on conflict (coll, id) do nothing;
 
 insert into public.app_docs (coll, id, data) values
