@@ -1232,12 +1232,21 @@ async function doRegister(){
   const name=val('#rg-name'), ph=val('#rg-phone'), age=num('#rg-age'), pw=val('#rg-pin');
   if(!name||!ph||!age||!pw){ toast('أكملي جميع الحقول'); return; }
   if(Store.mode==='cloud' && pw.length<6){ toast('كلمة السر: 6 رموز على الأقل'); return; }
-  if(DATA.users.some(x=>String(x.phone)===ph)){ toast('هذا الرقم مسجل سابقا'); return; }
+  // سجلّ عضو موجود بلا حساب دخول: يُسمح بإنشاء حساب له وربطه بسجلّه (الاسم والصلاحيات والفخظ تبقى كما هي)
+  const exist = DATA.users.find(x=>String(x.phone)===ph);
+  if(exist && (exist.authId || Store.mode!=='cloud')){ toast('هذا الرقم مسجل سابقا — سجّلي الدخول'); return; }
   if(Store.mode==='cloud'){
-    toast('جار إنشاء الحساب…');
+    toast(exist?'جار ربط حسابك…':'جار إنشاء الحساب…');
     try{ await AUTH.signUp(ph,pw); }catch(e){ toast(authMsg(e)); return; }
     if(!AUTH.token){ try{ await AUTH.signIn(ph,pw); }catch(e){ toast('أُنشئ الحساب، سجّلي الدخول الآن'); S.authView='login'; render(); return; } }
     await Store.sync(false);
+    if(exist){
+      const u0 = DATA.users.find(x=>x.id===exist.id) || exist;
+      u0.authId = AUTH.uid; delete u0.pin;
+      await Store.put('users', u0);
+      setMe(u0.id); S.tab='home'; render();
+      toast('رُبط حسابك بسجلّك السابق'); return;
+    }
   }
   let khId = val('#rg-kh');
   if(!khId){ const n=val('#rg-khnew'); if(!n){ toast('حددي الفخظ'); return; }
