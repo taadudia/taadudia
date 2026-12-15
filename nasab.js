@@ -382,7 +382,8 @@ function bindNasab(){
     if(!Array.isArray(rows)){ rows = rows && Array.isArray(rows.persons)? rows.persons : null; }
     if(!rows||!rows.length){ toast('لا توجد أسطر للاستيراد'); return; }
     const cur0 = NB.map();
-    const bad = rows.filter(r=>!r.id || (!r.n && !cur0[r.id]));   // سطر بلا اسم مقبول إن كان تحديثا لشخص موجود
+    const inFile = {}; rows.forEach(r=>{ if(r && r.id && r.n) inFile[r.id]=1; });   // أشخاص معرَّفون بأسمائهم داخل نفس الملف
+    const bad = rows.filter(r=>!r.id || (!r.n && !cur0[r.id] && !inFile[r.id]));   // سطر بلا اسم مقبول إن كان تحديثا لشخص موجود أو معرَّف في نفس الملف
     if(bad.length){
       toast('أسطر لا يمكن استيرادها: '+nf(bad.length));
       $('#im-res').innerHTML='<div class="notice">أسطر ناقصة (بلا معرّف، أو بلا اسم ولا تطابق شخصا موجودا): '
@@ -393,8 +394,11 @@ function bindNasab(){
     $('#im-res').innerHTML='<div class="pill" style="margin-top:10px">جار الاستيراد…</div>';
     try{
       const cur = NB.map();
-      const clean = rows.map(r=>Object.assign({}, cur[r.id]||{}, r, {src:'book'}));  // دمج: الحقول غير المذكورة تبقى كما هي
-      const added = rows.filter(r=>!cur[r.id]).length, updated = clean.length-added;
+      // دمج: الحقول غير المذكورة تبقى كما هي، وأسطر نفس المعرّف داخل الملف تُدمج في سطر واحد (الأحدث يغلب)
+      const acc = {}, oid = [];
+      rows.forEach(r=>{ if(!acc[r.id]){ acc[r.id]=Object.assign({}, cur[r.id]||{}); oid.push(r.id); } Object.assign(acc[r.id], r, {src:'book'}); });
+      const clean = oid.map(i=>acc[i]);
+      const added = oid.filter(i=>!cur[i]).length, updated = clean.length-added;
       await Store.putMany('nasab', clean);
       await nbLog('import', 'استيراد دفعة: '+nf(added)+' جديد و'+nf(updated)+' محدَّث');
       $('#im-res').innerHTML='<div class="pill" style="margin-top:10px">تم: '+nf(added)+' جديد · '+nf(updated)+' محدَّث</div>';
