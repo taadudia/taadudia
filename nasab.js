@@ -79,8 +79,8 @@ const NB = {
   hay(p, levels, mm){   // كل ما يُبحث فيه: اسمه ولقبه وسلسلة آبائه واسم أمه
     const m=mm||NB.map(); const parts=[p.n||'', p.a||''];
     let cur=m[p.p], i=0;
-    while(cur && i<(levels||6)){ parts.push(cur.n||''); cur=m[cur.p]; i++; }
-    if(p.m && m[p.m]) parts.push(m[p.m].n||'');
+    while(cur && i<(levels||6)){ parts.push(cur.n||''); parts.push(cur.a||''); cur=m[cur.p]; i++; }   // ألقاب الأجداد تُبحث كأسمائهم
+    if(p.m && m[p.m]){ parts.push(m[p.m].n||''); parts.push(m[p.m].a||''); }
     return NB.norm(parts.join(' '));
   },
   search(q){   // بحث بالكلمات: تُطابق كل كلمة في أي موضع من السلسلة، مرتَّبة بالأقرب
