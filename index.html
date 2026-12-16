@@ -229,6 +229,9 @@ const Store = {
     this.localLoad();
     if(!CFG.on){ this.mode='local'; this.ready=true; applyDefaults(); render(); return; }
     this.mode='cloud';
+    // في الوضع السحابي مرجع البيانات هو الخادم وحده: تُمسح بقايا التخزين المحلي من طور ما قبل الربط
+    // (كانت تُبقي أعضاء قدامى في ذاكرة المتصفح فيُرفض تسجيل أرقامهم من جديد)
+    COLLS.forEach(c=>{ DATA[c]=[]; try{ localStorage.removeItem(this.key(c)); }catch(e){} });
     try{ await this.pull(); this.online=true; }
     catch(e){ this.online=false; this.error=String(e.message||e); }
     this.ready=true; applyDefaults(); render();
