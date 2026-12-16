@@ -69,13 +69,44 @@ const NB = {
     if(!out.length && p.m && m[p.m]) return (p.g==='f'?'بنت ':'ابن ')+'— أمه '+m[p.m].n;
     return out.length? (p.g==='f'?'بنت ':'ابن ')+out.join(' ابن ') : 'أصل المشجرة';
   },
-  search(q){
+  norm(t){   // توحيد الهمزات والياء والتاء المربوطة، وحروف تتبادل في أسماء الحسانية (ذ/د، ظ/ض)
+    return String(t||'')
+      .replace(/[\u064B-\u0652\u0670\u0640]/g,'')
+      .replace(/[أإآٱا]/g,'ا').replace(/[ىي]/g,'ي').replace(/ة/g,'ه')
+      .replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ذ/g,'د').replace(/ظ/g,'ض')
+      .replace(/\s+/g,' ').trim();
+  },
+  hay(p, levels, mm){   // كل ما يُبحث فيه: اسمه ولقبه وسلسلة آبائه واسم أمه
+    const m=mm||NB.map(); const parts=[p.n||'', p.a||''];
+    let cur=m[p.p], i=0;
+    while(cur && i<(levels||6)){ parts.push(cur.n||''); cur=m[cur.p]; i++; }
+    if(p.m && m[p.m]) parts.push(m[p.m].n||'');
+    return NB.norm(parts.join(' '));
+  },
+  search(q){   // بحث بالكلمات: تُطابق كل كلمة في أي موضع من السلسلة، مرتَّبة بالأقرب
     q=(q||'').trim();
     const all=NB.all();
-    if(!q) return all.slice(0,40);
-    const norm = t=>String(t||'').replace(/[أإآا]/g,'ا').replace(/[ىي]/g,'ي').replace(/ة/g,'ه').replace(/\s+/g,' ').trim();
-    const nq=norm(q);
-    return all.filter(p=>norm(NB.label(p,3)).includes(nq)).slice(0,40);
+    if(!q) return all.slice();
+    const skip={'بن':1,'ابن':1,'ولد':1,'بنت':1,'منت':1,'ابنة':1,'ال':1};
+    const toks = NB.norm(q).split(' ').filter(t=>t && !skip[t]);
+    if(!toks.length) return all.slice();
+    const scored=[]; const mm = NB.map();
+    all.forEach(p=>{
+      const h = NB.hay(p, 6, mm), own = NB.norm((p.n||'')+' '+(p.a||''));
+      let hit=0, sc=0;
+      toks.forEach((t,i)=>{   // الكلمة الأولى يُرجَّح أن تكون اسم الشخص نفسه
+        const w = i===0? 3 : 1;
+        if(own.indexOf(t)===0){ hit++; sc+=4*w; }
+        else if(own.includes(t)){ hit++; sc+=3*w; }
+        else if(h.includes(t)){ hit++; sc+=1; }
+      });
+      if(hit) scored.push({p, all:hit===toks.length, sc, hit});
+    });
+    scored.sort((a,b)=> (b.all?1:0)-(a.all?1:0) || b.hit-a.hit || b.sc-a.sc
+      || String(a.p.n||'').length-String(b.p.n||'').length);
+    const full = scored.filter(x=>x.all);
+    NB.approx = !full.length;   // لم تُطابق كل الكلمات: النتائج اقتراحات لأقرب الأسماء
+    return (full.length? full : scored.slice(0,60)).map(x=>x.p);
   },
   relation(aId,bId,patOnly){
     const m=NB.map(); const A=m[aId], B=m[bId];
@@ -198,8 +229,9 @@ function viewNasab(u){
   if(seg==='tree'){
     const q = nb.q||'';
     out += '<div class="card"><h2><span class="i">🔎</span>بحث عن شخص</h2>'
-      +'<input id="nb-q" placeholder="اكتب الاسم… مثال: محمدن ابن عمر" value="'+esc(q)+'">'
-      +'<div id="nb-qres">'+resultList(NB.search(q),'open')+'</div></div>';
+      +'<input id="nb-q" placeholder="اكتبي الاسم أو اسمه واسم جدّه… مثال: أحمد الناجي" value="'+esc(q)+'">'
+      +'<p class="tiny">يكفي أن تكتبي كلمتين من السلسلة ولو متباعدتين: «أحمد الناجي» تجد أحمد ابن أحمد سالم ابن الناجي.</p>'
+      +'<div id="nb-qres">'+treeResults(q)+'</div></div>';
     if(nb.person){
       const p = NB.byId(nb.person);
       if(p){
@@ -257,17 +289,29 @@ function viewNasab(u){
   }
   return out;
 }
+function treeResults(q){
+  const res = NB.search(q);
+  if(!res.length) return '<div class="empty tiny">لا نتائج — جرّبي كلمة واحدة من الاسم</div>';
+  const lim = Math.min(S.nb.n || 60, res.length);
+  const shown = res.slice(0, lim);
+  const rest = res.length - lim;
+  return '<p class="tiny">'+((q||'').trim()? (NB.approx? 'لا مطابقة تامة — أقرب الأسماء: ' : 'المطابقون: ') : 'كل الأسماء المسجَّلة: ')+nf(res.length)+'</p>'
+    + resultList(shown, 'open', shown.length)
+    + (rest>0? '<button class="btn sm ghost" data-nbmore="1" style="margin-top:8px">عرض '+nf(Math.min(200,rest))+' اسما آخر (بقي '+nf(rest)+')</button>' : '');
+}
 function picker(slot, val){
   const p = val? NB.byId(val):null;
   return '<div class="nbpick" data-slot="'+slot+'">'
     +'<input class="nb-in" data-slot="'+slot+'" placeholder="ابحث بالاسم…" value="'+esc(p?NB.label(p,3):'')+'">'
     +'<div class="nb-res" data-slot="'+slot+'"></div></div>';
 }
-function resultList(list, mode){
+function resultList(list, mode, limit){
   if(!list.length) return '<div class="empty tiny">لا نتائج</div>';
-  return list.map(p=>'<div class="item" data-'+(mode==='open'?'nbopen':'nbsel')+'="'+esc(p.id)+'">'
+  const lim = limit||40, more = list.length-lim;
+  return (more>0? '<p class="tiny">أول '+nf(lim)+' من '+nf(list.length)+' — أكملي الاسم لتضييق النتائج</p>':'')
+    + list.slice(0,lim).map(p=>'<div class="item" data-'+(mode==='open'?'nbopen':'nbsel')+'="'+esc(p.id)+'">'
     +'<div class="av">'+(p.g==='f'?'♀':'♂')+'</div><div class="bd"><div class="t">'+esc(p.n)+(p.a?' ('+esc(p.a)+')':'')+'</div>'
-    +'<div class="tiny">'+esc(NB.chain(p,3))+'</div></div></div>').join('');
+    +'<div class="tiny">'+esc(NB.chain(p,4))+'</div></div></div>').join('');
 }
 
 /* ===== لوحة ربط الصلات: أب، أم، زواج، أبناء وبنات — من صفحة الشخص مباشرة ===== */
@@ -445,10 +489,12 @@ function bindNasab(){
   });
   const q=$('#nb-q');
   if(q) q.addEventListener('input',()=>{
-    nb.q=q.value;
-    const box=$('#nb-qres'); box.innerHTML = resultList(NB.search(q.value),'open');
+    nb.q=q.value; nb.n=60;
+    const box=$('#nb-qres'); box.innerHTML = treeResults(q.value);
     box.querySelectorAll('[data-nbopen]').forEach(el=>el.addEventListener('click',()=>{ nb.person=el.dataset.nbopen; render(); }));
+    const mb=box.querySelector('[data-nbmore]'); if(mb) mb.onclick=()=>{ nb.n=(nb.n||60)+200; render(); };
   });
+  document.querySelectorAll('[data-nbmore]').forEach(el=>el.addEventListener('click',()=>{ nb.n=(nb.n||60)+200; render(); }));
   document.querySelectorAll('[data-nbopen]').forEach(el=>el.addEventListener('click',()=>{ nb.person=el.dataset.nbopen; S.seg.nasab='tree'; render(); }));
   document.querySelectorAll('[data-nbpick]').forEach(el=>el.addEventListener('click',()=>{
     const [slot,id]=el.dataset.nbpick.split(':'); nb[slot]=id; S.seg.nasab='rel'; render();
