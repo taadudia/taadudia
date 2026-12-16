@@ -201,7 +201,15 @@ const Store = {
     const txt = await r.text(); return txt? JSON.parse(txt) : null;
   },
   async pull(){
-    const rows = await this.api('app_docs?select=coll,id,data&limit=20000');
+    // القراءة على صفحات: Supabase يحدّ الاستجابة (الافتراضي 1000 سطر) مهما كان limit،
+    // فنتقدّم بعدد ما وصل فعلا ونتوقف عند صفحة فارغة — يصحّ مع أي حدّ مضبوط في المشروع
+    const rows = []; let off = 0, guard = 0;
+    while(guard++ < 500){
+      const part = await this.api('app_docs?select=coll,id,data&order=coll.asc,id.asc&limit=1000&offset='+off);
+      if(!part || !part.length) break;
+      for(let i=0;i<part.length;i++) rows.push(part[i]);
+      off += part.length;
+    }
     const next = {}; COLLS.forEach(c=>next[c]=[]); let settings={};
     (rows||[]).forEach(r=>{
       if(r.coll==='meta'){ if(r.id==='settings') settings = r.data||{}; return; }

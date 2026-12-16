@@ -179,6 +179,15 @@ const NB = {
 function canEditNasab(u){ return isSuper(u) || isMutualHead(u) || isKhHead(u) || has(u,R.NASAB); }
 function nbPending(){ return (DATA.nbfix||[]).filter(f=>f.status==='open'); }
 function nbUnverified(){ return NB.all().filter(p=>!p.v); }
+function nbOrphans(){   // أسماء بلا أي صلة: لا أب ولا أم ولا ذرية ولا زواج — غالبا أمهات ذكرهن الكتاب ولم يُربط بهن أبناؤهن
+  const m=NB.map(), tie={};
+  NB.all().forEach(x=>{
+    if(x.p&&m[x.p]){ tie[x.id]=1; tie[x.p]=1; }
+    if(x.m&&m[x.m]){ tie[x.id]=1; tie[x.m]=1; }
+    (x.sp||[]).forEach(y=>{ if(m[y]){ tie[x.id]=1; tie[y]=1; } });
+  });
+  return NB.all().filter(x=>!tie[x.id]);
+}
 async function nbLog(pid, what){ await Store.put('nblog',{id:uid('lg'), pid, what, by:me().id, at:Date.now()}); }
 
 function viewNasab(u){
@@ -468,6 +477,14 @@ function reviewView(u){
       +'<div class="tiny">'+esc(NB.chain(x,2))+(x.pg?' · ص'+nf(x.pg):'')+'</div></div></div>').join('')
     + (un.length>60?'<p class="tiny">… و'+nf(un.length-60)+' غيرها</p>':'')
     + (un.length?'':'<div class="empty">كل الأسطر معتمدة 🎉</div>')+'</div>';
+  const orph = nbOrphans();
+  if(orph.length) out += '<div class="card" style="border-color:var(--gold)"><h2><span class="i">🧩</span>أسماء بلا صلة ('+nf(orph.length)+')</h2>'
+    +'<p class="tiny">أسماء ذكرها الكتاب ولم يُربط بها أحد — أكثرها أمهات تُذكر في الملاحظات. ربط الواحدة منهن بأبنائها قد يفتح قرابات فرع كامل. افتحي الاسم ثم «ربط الصلات».</p>'
+    + orph.map(x=>'<div class="item" data-nbopen="'+esc(x.id)+'"><div class="av">'+(x.g==='f'?'♀':'♂')+'</div>'
+      +'<div class="bd"><div class="t">'+esc(x.n)+(x.a?' ('+esc(x.a)+')':'')+'</div>'
+      +(x.note?'<div class="tiny">'+esc(x.note)+'</div>':'')
+      +(x.pg?'<div class="tiny">صفحة '+nf(x.pg)+'</div>':'')+'</div></div>').join('')
+    +'</div>';
   if(logs.length) out += '<div class="card"><h2><span class="i">🕘</span>آخر التعديلات</h2>'
     + logs.map(l=>'<div class="item"><div class="av">📝</div><div class="bd"><div class="t">'+esc(l.what)+'</div>'
       +'<div class="tiny">'+esc(userName(l.by))+' · '+esc(dateLabel(l.at))+'</div></div></div>').join('')+'</div>';
