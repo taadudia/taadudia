@@ -218,10 +218,20 @@ function viewNasab(u){
         if(anyQ) h += '<p class="tiny" style="color:var(--gold)">⚠️ أحد الأسماء في السلسلة مُعلَّم للمراجعة في الكتاب.</p>';
         return h+'</div>';
       };
-      out += card(rp, 'القرابة من جهة الأب', 'var(--green)');
-      if(rb && !rb.same && !rb.none && rb.viaMother && (!rp || rp.none || rb.tot < rp.tot))
-        out += card(rb, 'صلة أقرب تمر عبر الأم', 'var(--gold)');
-      if(rp && rp.none && rb && rb.none)
+      const noPat = !rp || rp.none;
+      const hasMat = rb && !rb.none && !rb.same;
+      if(noPat && hasMat){
+        // جذوع لم يذكر الكتاب موضعها من الشجرة الكبرى: الصلة الحقيقية تمر عبر الأمهات
+        out += card(rb, 'القرابة عبر الأمهات', 'var(--green)')
+          + '<div class="card"><p class="muted">لم يُسجَّل في الكتاب ما يصل جذعَيهما من جهة الأب، '
+          + 'فالقرابة الثابتة بينهما هي التي تمر عبر الأمهات — وهي قرابة معتبَرة كغيرها. '
+          + 'ومتى عُرف موضع الجذع من الشجرة الكبرى يمكن للمراجعين ربطه من صفحة الشخص.</p></div>';
+      } else {
+        out += card(rp, 'القرابة من جهة الأب', 'var(--green)');
+        if(hasMat && rb.viaMother && rb.tot <= rp.tot)
+          out += card(rb, rb.tot < rp.tot? 'صلة أقرب تمر عبر الأم' : 'وصلة أخرى تمر عبر الأم', 'var(--gold)');
+      }
+      if(noPat && rb && rb.none)
         out += '<div class="card"><p class="muted">'+esc(rb.text)+'</p></div>';
       out += '<button class="btn ghost no-print" onclick="window.print()">🖨️ حفظ / مشاركة PDF</button>';
     }
