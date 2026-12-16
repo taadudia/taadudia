@@ -7,6 +7,23 @@ const NB = {
   map(){ const m={}; NB.all().forEach(p=>m[p.id]=p); return m; },
   byId(id){ return NB.map()[id]||null; },
   children(id){ return NB.all().filter(p=>p.p===id); },
+  kids(id){ return NB.all().filter(p=>p.p===id||p.m===id); },   // الأبناء من جهة الأب أو الأم
+  spouses(id){   // الأزواج: المسجَّلون صراحة + من شاركه في ولد
+    const m=NB.map(), pr=m[id]; if(!pr) return [];
+    const set={}; (pr.sp||[]).forEach(x=>{ if(m[x]) set[x]=1; });
+    NB.all().forEach(c=>{ if(c.p===id && c.m && m[c.m]) set[c.m]=1; if(c.m===id && c.p && m[c.p]) set[c.p]=1; });
+    delete set[id];
+    return Object.keys(set).map(x=>m[x]);
+  },
+  isDescendant(rootId, candId){   // هل candId من ذرية rootId؟ (لمنع الحلقات)
+    const kidsOf={};
+    NB.all().forEach(x=>{ if(x.p)(kidsOf[x.p]=kidsOf[x.p]||[]).push(x.id); if(x.m)(kidsOf[x.m]=kidsOf[x.m]||[]).push(x.id); });
+    const q=[rootId], seen={};
+    while(q.length){ const c=q.shift(); if(seen[c]) continue; seen[c]=1;
+      const ks=kidsOf[c]||[];
+      for(let i=0;i<ks.length;i++){ if(ks[i]===candId) return true; q.push(ks[i]); } }
+    return false;
+  },
   line(id, max){ // سلسلة الآباء فقط (للعرض المختصر)
     const m=NB.map(); const out=[]; let cur=m[id], n=0;
     while(cur && n<(max||40)){ out.push(cur); cur = cur.p? m[cur.p]:null; n++; }
@@ -187,7 +204,8 @@ function viewNasab(u){
       const p = NB.byId(nb.person);
       if(p){
         const line = NB.line(p.id);
-        const kids = NB.children(p.id);
+        const kids = NB.kids(p.id);
+        const sps = NB.spouses(p.id);
         out += '<div class="card"><h2><span class="i">👤</span>'+esc(p.n)+(p.a?' <span class="badge gold">'+esc(p.a)+'</span>':'')+'</h2>'
           +'<div class="pill">'+esc(line.map(x=>x.n).join(' ابن '))+'</div>'
           +(p.m&&NB.byId(p.m)?'<div class="pill" style="margin-top:6px;background:var(--gold-l);color:var(--gold)">الأم: '+esc(NB.label(NB.byId(p.m),2))+'</div>':'')
@@ -196,16 +214,23 @@ function viewNasab(u){
               :'<p class="tiny" style="color:var(--gold)">⚠️ لم يُراجَع بعد'+(p.q?' — خطوط المشجرة أو ملاحظات الكتاب متعارضة':'')+'</p>')
           +(p.pg?'<p class="tiny">المصدر: صفحة '+nf(p.pg)+' من الكتاب</p>':'')
           +(p.by?'<p class="tiny">أُضيف داخل التطبيق بواسطة '+esc(userName(p.by))+'</p>':'')
-          +'<h3 style="font-size:14px;margin-top:12px">الأبناء ('+nf(kids.length)+')</h3>'
+          +(sps.length?'<h3 style="font-size:14px;margin-top:12px">'+(p.g==='f'?'الأزواج':'الزوجات')+'</h3>'
+             + sps.map(x=>'<div class="item" data-nbopen="'+esc(x.id)+'"><div class="av">'+(x.g==='f'?'♀':'♂')+'</div>'
+               +'<div class="bd"><div class="t">'+esc(x.n)+(x.a?' ('+esc(x.a)+')':'')+'</div>'
+               +'<div class="tiny">'+esc(NB.chain(x,2))+'</div></div></div>').join('') : '')
+          +'<h3 style="font-size:14px;margin-top:12px">الأبناء والبنات ('+nf(kids.length)+')</h3>'
           +(kids.length? kids.map(k=>'<div class="item" data-nbopen="'+esc(k.id)+'"><div class="av">'+(k.g==='f'?'♀':'♂')+'</div>'
              +'<div class="bd"><div class="t">'+esc(k.n)+(k.a?' ('+esc(k.a)+')':'')+'</div>'
-             +'<div class="tiny">'+nf(NB.children(k.id).length)+' من الأبناء</div></div></div>').join('')
+             +'<div class="tiny">'+esc(k.m===p.id&&k.p&&NB.byId(k.p)?'أبوه '+NB.byId(k.p).n+' · ':'')
+             +(k.p===p.id&&k.m&&NB.byId(k.m)?'أمه '+NB.byId(k.m).n+' · ':'')
+             +nf(NB.kids(k.id).length)+' من الأبناء</div></div></div>').join('')
             : '<div class="empty">لا توجد ذرية مسجَّلة</div>')
           +'<div class="grid2" style="margin-top:10px"><button class="btn sm sec" data-nbpick="a:'+esc(p.id)+'">اجعله الطرف الأول</button>'
           +'<button class="btn sm sec" data-nbpick="b:'+esc(p.id)+'">اجعله الطرف الثاني</button></div>'
           +'<div class="grid2" style="margin-top:8px">'
           +(canEditNasab(u)?'<button class="btn sm" data-nbedit="'+esc(p.id)+'">✏️ تصحيح</button>':'')
           +'<button class="btn sm ghost" data-nbreport="'+esc(p.id)+'">🚩 الإبلاغ عن خطأ</button></div>'
+          +(canEditNasab(u)? relPanel(p,u,sps):'')
           +(S.nb.edit===p.id? editForm(p,u):'')
           +(S.nb.report===p.id? reportForm(p):'')
           +'</div>';
@@ -216,11 +241,11 @@ function viewNasab(u){
   if(seg==='import' && isSuper(u)) out += importView(u);
   if(seg==='add' && canEditNasab(u)){
     out += '<div class="card"><h2><span class="i">➕</span>إضافة شخص إلى الشجرة</h2>'
-      +'<p class="muted">الإضافة والتعديل محصوران في المشرف العام ورئيس التعاضدية ورؤساء الأفخاظ.</p>'
+      +'<p class="muted">الإضافة والتعديل محصوران في المشرف العام ورئيس التعاضدية ورؤساء الأفخاظ ومراجعي الأنساب. لإضافة مولود جديد أو زوجة أو أم، الأسهل فتح صفحة الشخص واستعمال «ربط الصلات» هناك.</p>'
       +'<label>الاسم</label><input id="nb-name" placeholder="الاسم">'
       +'<label>اللقب / الاسم المشهور (اختياري)</label><input id="nb-alias">'
       +'<label>الجنس</label><select id="nb-gender"><option value="m">ذكر</option><option value="f">أنثى</option></select>'
-      +'<label>الأب</label>'+picker('f', nb.f)
+      +'<label>الأب (اختياري — يمكن ربطه لاحقا من صفحة الشخص)</label>'+picker('f', nb.f)
       +'<label>الأم (اختياري)</label>'+picker('mo', nb.mo)
       +'<label>ملاحظة (اختياري)</label><textarea id="nb-note" placeholder="الأم، الزوجة، معلومة نسبية…"></textarea>'
       +'<div style="height:12px"></div><button class="btn" id="nb-save">حفظ في الشجرة</button></div>';
@@ -243,6 +268,101 @@ function resultList(list, mode){
   return list.map(p=>'<div class="item" data-'+(mode==='open'?'nbopen':'nbsel')+'="'+esc(p.id)+'">'
     +'<div class="av">'+(p.g==='f'?'♀':'♂')+'</div><div class="bd"><div class="t">'+esc(p.n)+(p.a?' ('+esc(p.a)+')':'')+'</div>'
     +'<div class="tiny">'+esc(NB.chain(p,3))+'</div></div></div>').join('');
+}
+
+/* ===== لوحة ربط الصلات: أب، أم، زواج، أبناء وبنات — من صفحة الشخص مباشرة ===== */
+function relPanel(p, u, sps){
+  const m = NB.map();
+  const fa = p.p? m[p.p] : null, mo = p.m? m[p.m] : null;
+  const isF = p.g === 'f';
+  const lk = S.nb.link;
+  const row = (icon, title, sub, btns) => '<div class="item"><div class="av">'+icon+'</div>'
+    +'<div class="bd"><div class="t">'+title+'</div>'+(sub?'<div class="tiny">'+sub+'</div>':'')+'</div>'+(btns||'')+'</div>';
+  let h = '<div class="card" style="border-color:var(--green);margin-top:10px">'
+    +'<h2><span class="i">🔗</span>ربط الصلات</h2>'
+    +'<p class="tiny">اختاري من الأسماء المسجَّلة، وإن لم يكن الاسم موجودا فأضيفيه هنا ويُربط مباشرة.</p>';
+  h += row('👨', 'الأب: '+esc(fa? fa.n : 'غير مسجَّل'), fa? esc(NB.chain(fa,2)) : '',
+      '<button class="btn sm sec" data-nblink="father">'+(fa?'تغيير':'تسجيل')+'</button>');
+  h += row('👩', 'الأم: '+esc(mo? mo.n : 'غير مسجَّلة'), mo? esc(NB.chain(mo,2)) : '',
+      '<button class="btn sm sec" data-nblink="mother">'+(mo?'تغيير':'تسجيل')+'</button>');
+  h += row(isF?'🤵':'👰', (isF?'الأزواج':'الزوجات')+' ('+nf(sps.length)+')',
+      sps.length? esc(sps.map(x=>x.n).join('، ')) : 'لا يوجد مسجَّل',
+      '<button class="btn sm sec" data-nblink="spouse">'+(isF?'إضافة زوج':'إضافة زوجة')+'</button>');
+  h += '<div class="grid2" style="margin-top:8px">'
+    +'<button class="btn sm sec" data-nblink="son">➕ إضافة ابن</button>'
+    +'<button class="btn sm sec" data-nblink="daughter">➕ إضافة بنت</button></div>';
+  if(sps.length) h += '<div style="height:8px"></div>'
+    + sps.map(x=>'<button class="btn sm ghost" data-nbunsp="'+esc(x.id)+'" style="margin-top:4px">فكّ الزواج مع '+esc(x.n)+'</button>').join('');
+  if(lk && lk.pid === p.id){
+    const titles = {father:'اختيار الأب', mother:'اختيار الأم',
+      spouse: isF?'إضافة زوج':'إضافة زوجة', son:'إضافة ابن', daughter:'إضافة بنت'};
+    const kid = (lk.k==='son' || lk.k==='daughter');
+    h += '<div class="card" style="border-color:var(--gold);margin-top:10px">'
+      +'<h3 style="font-size:14px">'+esc(titles[lk.k]||'ربط')+'</h3>'
+      +'<label>من الأسماء المسجَّلة</label>'
+      +'<input class="nb-in" data-slot="lk" placeholder="اكتبي حروفا من الاسم…"><div class="nb-res" data-slot="lk"></div>';
+    if(kid){
+      const other = sps.filter(x=> isF? x.g!=='f' : x.g==='f');
+      h += '<label>'+(isF?'الأب':'الأم')+'</label><select id="lk-par"><option value="">غير مسجَّل'+(isF?'':'ة')+'</option>'
+        + other.map(x=>'<option value="'+esc(x.id)+'"'+(lk.par===x.id?' selected':'')+'>'+esc(x.n)+'</option>').join('')
+        + '</select>'
+        + (other.length? '' : '<p class="tiny">لا '+(isF?'زوج':'زوجة')+' مسجَّل'+(isF?'':'ة')+' بعد — يمكنك الإضافة الآن ثم ربط الأبناء '+(isF?'به':'بها')+'.</p>');
+    }
+    h += '<label>أو أضيفي اسما جديدا</label><input id="lk-new" placeholder="الاسم الكامل أو الأول">'
+      +'<div class="grid2" style="margin-top:10px">'
+      +'<button class="btn sm" id="lk-add">إضافة وربط</button>'
+      +'<button class="btn sm ghost" data-nbcancel="1">إلغاء</button></div>'
+      +'<p class="tiny">كل إضافة تُسجَّل باسمك وتظهر في «المراجعة» بانتظار الاعتماد.</p></div>';
+  }
+  return h + '</div>';
+}
+async function nbAddPerson(name, gender){
+  const o = {id:uid('nb'), n:name, g:gender, by:me().id, at:Date.now(), src:'app'};
+  await Store.put('nasab', o);
+  return o;
+}
+async function nbSetSpouse(aId, bId, on){
+  const A = Object.assign({}, NB.byId(aId)||{}), B = Object.assign({}, NB.byId(bId)||{});
+  if(!A.id || !B.id) return;
+  const upd = (x, y) => { const sx = (x.sp||[]).filter(z=>z!==y); if(on) sx.push(y); x.sp = sx.length? sx : undefined; };
+  upd(A, bId); upd(B, aId);
+  await Store.put('nasab', A); await Store.put('nasab', B);
+}
+async function nbApplyLink(otherId){
+  const lk = S.nb.link; if(!lk) return;
+  const p = Object.assign({}, NB.byId(lk.pid)||{}); if(!p.id) return;
+  const other = NB.byId(otherId);
+  if(!other){ toast('تعذر العثور على الشخص'); return; }
+  if(otherId === p.id){ toast('لا يمكن ربط الشخص بنفسه'); return; }
+  if(lk.k === 'father' || lk.k === 'mother'){
+    if(NB.isDescendant(p.id, otherId)){ toast('لا يصح: هذا الشخص من ذريته'); return; }
+    if(lk.k === 'father') p.p = otherId; else p.m = otherId;
+    await Store.put('nasab', p);
+    await nbLog(p.id, (lk.k==='father'?'ربط الأب: ':'ربط الأم: ')+p.n+' ← '+other.n);
+  } else if(lk.k === 'spouse'){
+    await nbSetSpouse(p.id, otherId, true);
+    await nbLog(p.id, 'ربط زواج: '+p.n+' — '+other.n);
+  } else {
+    if(NB.isDescendant(otherId, p.id)){ toast('لا يصح: هذا الشخص من أصوله'); return; }
+    const c = Object.assign({}, other);
+    const par = $('#lk-par')? val('#lk-par') : '';
+    if(p.g === 'f'){ c.m = p.id; if(par) c.p = par; } else { c.p = p.id; if(par) c.m = par; }
+    await Store.put('nasab', c);
+    await nbLog(c.id, 'ربط '+(c.g==='f'?'بنت':'ابن')+': '+c.n+' ← '+p.n);
+  }
+  S.nb.link = null; toast('تم الربط'); render();
+}
+async function nbCreateAndLink(){
+  const lk = S.nb.link; if(!lk) return;
+  const name = val('#lk-new');
+  if(!name){ toast('اكتبي الاسم، أو اختاري من المسجَّلين'); return; }
+  const p = NB.byId(lk.pid); if(!p) return;
+  let g = 'm';
+  if(lk.k === 'mother') g = 'f';
+  else if(lk.k === 'spouse') g = (p.g === 'f' ? 'm' : 'f');
+  else if(lk.k === 'daughter') g = 'f';
+  const created = await nbAddPerson(name, g);
+  await nbApplyLink(created.id);
 }
 
 function editForm(p,u){
@@ -318,6 +438,7 @@ function bindNasab(){
       box.innerHTML = inp.value.trim()? resultList(NB.search(inp.value),'sel') : '';
       box.querySelectorAll('[data-nbsel]').forEach(el=>el.addEventListener('click',()=>{
         if((slot==='e'||slot==='em') && $('#ed-n')) nb.draft={n:val('#ed-n'),a:val('#ed-a'),g:val('#ed-g'),note:val('#ed-note'),v:!!($('#ed-v')&&$('#ed-v').checked)};
+        if(slot==='lk'){ nbApplyLink(el.dataset.nbsel); return; }
         nb[slot]=el.dataset.nbsel; render();
       }));
     });
@@ -335,14 +456,23 @@ function bindNasab(){
   const go=$('#nb-go'); if(go) go.onclick=()=>{ if(!nb.a||!nb.b) toast('اختر الشخصين أولا'); render(); };
   const sv=$('#nb-save'); if(sv) sv.onclick=async()=>{
     const name=val('#nb-name'); if(!name){ toast('اكتب الاسم'); return; }
-    if(!nb.f){ toast('اختر الأب'); return; }
     await Store.put('nasab',{ id:uid('nb'), n:name, a:val('#nb-alias')||undefined, g:val('#nb-gender'),
-      p:nb.f, m:nb.mo||undefined, note:val('#nb-note')||undefined, by:me().id, at:Date.now() });
+      p:nb.f||undefined, m:nb.mo||undefined, note:val('#nb-note')||undefined, by:me().id, at:Date.now(), src:'app' });
     nb.f=null; nb.mo=null; toast('أُضيف إلى الشجرة'); render();
   };
+  document.querySelectorAll('[data-nblink]').forEach(el=>el.addEventListener('click',()=>{
+    nb.link = {k:el.dataset.nblink, pid:nb.person}; nb.edit=null; nb.report=null; render();
+  }));
+  document.querySelectorAll('[data-nbunsp]').forEach(el=>el.addEventListener('click',async()=>{
+    const other = NB.byId(el.dataset.nbunsp);
+    await nbSetSpouse(nb.person, el.dataset.nbunsp, false);
+    await nbLog(nb.person, 'فكّ ربط الزواج مع '+(other?other.n:''));
+    toast('فُكّ الربط'); render();
+  }));
+  const lka=$('#lk-add'); if(lka) lka.onclick=()=>nbCreateAndLink();
   document.querySelectorAll('[data-nbedit]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=el.dataset.nbedit; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; render(); }));
   document.querySelectorAll('[data-nbreport]').forEach(el=>el.addEventListener('click',()=>{ nb.report=el.dataset.nbreport; nb.edit=null; render(); }));
-  document.querySelectorAll('[data-nbcancel]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=null; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; render(); }));
+  document.querySelectorAll('[data-nbcancel]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=null; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; nb.link=null; render(); }));
   document.querySelectorAll('[data-nbsave]').forEach(el=>el.addEventListener('click',async()=>{
     const p = Object.assign({}, NB.byId(el.dataset.nbsave)); if(!p) return;
     const before = p.n+(p.a?' ('+p.a+')':'');
@@ -358,7 +488,7 @@ function bindNasab(){
   }));
   document.querySelectorAll('[data-nbremove]').forEach(el=>el.addEventListener('click',async()=>{
     const id=el.dataset.nbremove;
-    if(NB.children(id).length){ toast('لا يمكن الحذف: له أبناء مسجَّلون'); return; }
+    if(NB.kids(id).length){ toast('لا يمكن الحذف: له أبناء مسجَّلون'); return; }
     const p=NB.byId(id);
     await Store.del('nasab', id); await nbLog(id, 'حذف: '+(p?p.n:id));
     nb.edit=null; nb.person=null; toast('حُذف من الشجرة'); render();
