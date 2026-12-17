@@ -363,11 +363,11 @@ function fundMonthly(fund, fid){
 }
 function paidMonths(fid, fundId){
   const set=new Set();
-  DATA.payments.filter(p=>p.familyId===fid && p.fundId===fundId).forEach(p=>(p.months||[]).forEach(m=>set.add(m)));
+  DATA.payments.filter(p=>p.familyId===fid && p.fundId===fundId && !isVoid(p)).forEach(p=>(p.months||[]).forEach(m=>set.add(m)));
   return set;
 }
 function paidTotal(fid, fundId){
-  return DATA.payments.filter(p=>p.familyId===fid && p.fundId===fundId).reduce((s,p)=>s+Number(p.total||0),0);
+  return DATA.payments.filter(p=>p.familyId===fid && p.fundId===fundId && !isVoid(p)).reduce((s,p)=>s+Number(p.total||0),0);
 }
 function dueInfo(fid, fundId){
   const fund = fundById(fundId); if(!fund) return {due:0,paid:0,arrears:0,months:[],unpaid:[],perMonth:0};
@@ -381,9 +381,10 @@ function dueInfo(fid, fundId){
   const paid = paidTotal(fid, fundId);
   return { due, paid, arrears: Math.max(0, due-paid), months, unpaid, perMonth, advance: Math.max(0, paid-due) };
 }
+function isVoid(x){ return !!(x && x.void); }   // سجل ملغى: يبقى محفوظا ولا يدخل الحسابات
 function fundBalance(fundId){
-  const tin = DATA.txns.filter(t=>t.fundId===fundId && t.type==='in').reduce((s,t)=>s+Number(t.amount||0),0);
-  const tout = DATA.txns.filter(t=>t.fundId===fundId && t.type==='out').reduce((s,t)=>s+Number(t.amount||0),0);
+  const tin = DATA.txns.filter(t=>t.fundId===fundId && t.type==='in' && !isVoid(t)).reduce((s,t)=>s+Number(t.amount||0),0);
+  const tout = DATA.txns.filter(t=>t.fundId===fundId && t.type==='out' && !isVoid(t)).reduce((s,t)=>s+Number(t.amount||0),0);
   return { in:tin, out:tout, balance:tin-tout };
 }
 
@@ -600,9 +601,17 @@ function viewMutual(u){
   return out;
 }
 function txnRow(t){
-  return '<div class="item"><div class="av">'+(t.type==='in'?'⬆️':'⬇️')+'</div><div class="bd"><div class="t">'+esc(t.label)+'</div>'
-    +'<div class="tiny">'+esc(dateLabel(t.at))+(t.details?' · '+esc(t.details):'')+' · '+esc(userName(t.by))+'</div></div>'
-    +'<div class="amt '+(t.type==='in'?'in':'out')+'">'+(t.type==='in'?'+':'−')+nf(t.amount)+'</div></div>';
+  const u = me();
+  const can = u && (canFinanceWrite(u) || isMutualHead(u) || isKhHead(u, (fundById(t.fundId)||{}).khId));
+  return '<div class="item"'+(isVoid(t)?' style="opacity:.55"':'')+'><div class="av">'+(isVoid(t)?'🚫':(t.type==='in'?'⬆️':'⬇️'))+'</div>'
+    +'<div class="bd"><div class="t"'+(isVoid(t)?' style="text-decoration:line-through"':'')+'>'+esc(t.label)+'</div>'
+    +'<div class="tiny">'+esc(dateLabel(t.at))+(t.details?' · '+esc(t.details):'')+' · '+esc(userName(t.by))
+    +(isVoid(t)?' · <b>ملغاة</b>'+(t.void.why?': '+esc(t.void.why):''):'')
+    +((t.hist&&t.hist.length)?' · صُحّحت '+nf(t.hist.length)+' مرة':'')
+    +(t.paymentId?' · مرتبطة بدفعة عائلة':'')+'</div></div>'
+    +'<div class="amt '+(t.type==='in'?'in':'out')+'">'+(t.type==='in'?'+':'−')+nf(t.amount)+'</div>'
+    +(can && !t.paymentId?'<button class="btn sm ghost no-print" data-sheet="edittxn:'+esc(t.id)+'">تصحيح</button>':'')
+    +'</div>';
 }
 function khDutiesTable(u, fund){
   let rows='';
@@ -774,11 +783,18 @@ function viewProfile(u){
   return out;
 }
 function paymentsList(fid, fundId){
+  const u = me();
   const ps = DATA.payments.filter(p=>p.familyId===fid && p.fundId===fundId).sort((a,b)=>b.at-a.at);
   if(!ps.length) return '<div class="empty"><span class="i">—</span>لا توجد دفعات مسجلة</div>';
-  return ps.map(p=>'<div class="item"><div class="av">✅</div><div class="bd"><div class="t">'+esc((p.months||[]).map(ymLabel).join('، '))+'</div>'
-    +'<div class="tiny">'+esc(dateLabel(p.at))+' · سجّلها: '+esc(userName(p.by))+(p.note?' · '+esc(p.note):'')+'</div></div>'
-    +'<div class="amt in">'+nf(p.total)+'</div></div>').join('');
+  const can = u && (canFinanceWrite(u) || isMutualHead(u));
+  return ps.map(p=>'<div class="item"'+(isVoid(p)?' style="opacity:.55"':'')+'><div class="av">'+(isVoid(p)?'🚫':'✅')+'</div>'
+    +'<div class="bd"><div class="t"'+(isVoid(p)?' style="text-decoration:line-through"':'')+'>'+esc((p.months||[]).map(ymLabel).join('، '))+'</div>'
+    +'<div class="tiny">'+esc(dateLabel(p.at))+' · سجّلها: '+esc(userName(p.by))+(p.note?' · '+esc(p.note):'')
+    +(isVoid(p)?' · <b>ملغاة</b>'+(p.void.why?': '+esc(p.void.why):'')+' ('+esc(userName(p.void.by))+')':'')
+    +((p.hist&&p.hist.length)?' · صُحّحت '+nf(p.hist.length)+' مرة':'')+'</div></div>'
+    +'<div class="amt in">'+nf(p.total)+'</div>'
+    +(can?'<button class="btn sm ghost no-print" data-sheet="editpay:'+esc(p.id)+'">تصحيح</button>':'')
+    +'</div>').join('');
 }
 
 /* ============ النوافذ المنبثقة ============ */
@@ -963,6 +979,52 @@ function renderSheet(){
       +'<label>شهر البداية</label><input id="nf-start" type="month" value="'+esc(ym())+'">'
       +'<div style="height:14px"></div><button class="btn" data-newfund="'+esc(a1)+'">إنشاء الصندوق</button>');
   }
+  else if(kind==='editpay'){
+    const pay = DATA.payments.find(x=>x.id===a1);
+    if(!pay || !(canFinanceWrite(u)||isMutualHead(u))){ toast('لا صلاحية'); closeSheet(); return; }
+    html = sheetWrap('تصحيح دفعة — '+famName(pay.familyId),
+      '<p class="muted">يُحفظ المبلغ والأشهر قبل التعديل في سجل الدفعة، فلا يضيع أصل القيد.</p>'
+      +'<label>المبلغ</label><input id="ep-total" inputmode="numeric" value="'+esc(pay.total||0)+'">'
+      +'<label>الأشهر (بصيغة 2026-01، تفصلها فاصلة)</label><input id="ep-months" value="'+esc((pay.months||[]).join('، '))+'">'
+      +'<label>الملاحظة</label><input id="ep-note" value="'+esc(pay.note||'')+'">'
+      +'<label>سبب التصحيح</label><input id="ep-why" placeholder="مثال: خطأ في المبلغ عند التسجيل">'
+      +'<div style="height:12px"></div><button class="btn" id="ep-save">حفظ التصحيح</button>'
+      +(isVoid(pay)
+        ? '<div style="height:14px"></div><p class="tiny">هذه الدفعة ملغاة'+(pay.void.why?': '+esc(pay.void.why):'')+'</p>'
+          +'<button class="btn sm sec" data-unvoidpay="'+esc(pay.id)+'">إعادة تفعيلها</button>'
+        : '<div style="height:14px"></div><h3 style="font-size:15px">إلغاء الدفعة</h3>'
+          +'<p class="tiny">لا تُحذف: تبقى في السجل مشطوبة ولا تدخل الحسابات، وتُلغى معها حركة الصندوق المرتبطة بها.</p>'
+          +'<button class="btn '+(S.voidPay===pay.id?'warn':'ghost')+'" data-voidpay="'+esc(pay.id)+'">'
+          +(S.voidPay===pay.id?'تأكيد الإلغاء':'إلغاء الدفعة')+'</button>')
+      +(pay.hist&&pay.hist.length? '<h3 style="font-size:15px;margin-top:16px">سجل التصحيحات</h3>'
+        + pay.hist.slice().reverse().map(h=>'<div class="item"><div class="av">🕘</div><div class="bd">'
+          +'<div class="t">'+esc(h.why||'بلا سبب مذكور')+'</div>'
+          +'<div class="tiny">'+esc(dateLabel(h.at))+' · '+esc(userName(h.by))+' · كان: '+nf(h.was.total)
+          +((h.was.months||[]).length?' · '+esc((h.was.months||[]).map(ymLabel).join('، ')):'')+'</div></div></div>').join('') : ''));
+  }
+  else if(kind==='edittxn'){
+    const t = DATA.txns.find(x=>x.id===a1);
+    if(!t){ closeSheet(); return; }
+    if(!(canFinanceWrite(u)||isMutualHead(u)||isKhHead(u,(fundById(t.fundId)||{}).khId))){ toast('لا صلاحية'); closeSheet(); return; }
+    html = sheetWrap('تصحيح حركة — '+(t.type==='in'?'مدخول':'صرف'),
+      '<p class="muted">يُحفظ المبلغ والبيان قبل التعديل في سجل الحركة.</p>'
+      +'<label>البيان</label><input id="et-label" value="'+esc(t.label||'')+'">'
+      +'<label>المبلغ</label><input id="et-amt" inputmode="numeric" value="'+esc(t.amount||0)+'">'
+      +'<label>التفاصيل</label><input id="et-det" value="'+esc(t.details||'')+'">'
+      +'<label>سبب التصحيح</label><input id="et-why" placeholder="مثال: المبلغ المسجل خطأ">'
+      +'<div style="height:12px"></div><button class="btn" id="et-save">حفظ التصحيح</button>'
+      +(isVoid(t)
+        ? '<div style="height:14px"></div><p class="tiny">هذه الحركة ملغاة'+(t.void.why?': '+esc(t.void.why):'')+'</p>'
+          +'<button class="btn sm sec" data-unvoidtxn="'+esc(t.id)+'">إعادة تفعيلها</button>'
+        : '<div style="height:14px"></div><h3 style="font-size:15px">إلغاء الحركة</h3>'
+          +'<p class="tiny">تبقى في السجل مشطوبة ولا تدخل في رصيد الصندوق.</p>'
+          +'<button class="btn '+(S.voidTxn===t.id?'warn':'ghost')+'" data-voidtxn="'+esc(t.id)+'">'
+          +(S.voidTxn===t.id?'تأكيد الإلغاء':'إلغاء الحركة')+'</button>')
+      +(t.hist&&t.hist.length? '<h3 style="font-size:15px;margin-top:16px">سجل التصحيحات</h3>'
+        + t.hist.slice().reverse().map(h=>'<div class="item"><div class="av">🕘</div><div class="bd">'
+          +'<div class="t">'+esc(h.why||'بلا سبب مذكور')+'</div>'
+          +'<div class="tiny">'+esc(dateLabel(h.at))+' · '+esc(userName(h.by))+' · كان: '+nf(h.was.amount)+' — '+esc(h.was.label||'')+'</div></div></div>').join('') : ''));
+  }
   else if(kind==='editkh'){
     const k0 = DATA.khs.find(x=>x.id===a1);
     if(!k0 || !isSuper(u)){ closeSheet(); return; }
@@ -1135,6 +1197,72 @@ function bindSheet(){
   on('[data-sheet]','click',e=>{ e.stopPropagation(); openSheet(e.currentTarget.dataset.sheet); });
   const u=me();
 
+  const epSave=$('#ep-save'); if(epSave) epSave.onclick=async()=>{
+    const id=(S.sheet||'').split(':')[1], pay=DATA.payments.find(x=>x.id===id); if(!pay) return;
+    if(!(canFinanceWrite(u)||isMutualHead(u))){ toast('لا صلاحية'); return; }
+    const total=num('#ep-total');
+    if(!total || total<0){ toast('المبلغ غير صحيح'); return; }
+    const months=(val('#ep-months')||'').split(/[،,]/).map(x=>x.trim()).filter(Boolean);
+    if(months.some(m=>!/^\d{4}-\d{2}$/.test(m))){ toast('صيغة الأشهر: 2026-01'); return; }
+    const note=val('#ep-note'), why=val('#ep-why');
+    if(total===Number(pay.total) && months.join()=== (pay.months||[]).join() && note===(pay.note||'')){ toast('لا تغيير'); return; }
+    const o=Object.assign({}, pay);
+    o.hist=(o.hist||[]).concat([{at:Date.now(), by:u.id, why:why||'', was:{total:Number(pay.total||0), months:(pay.months||[]).slice(), note:pay.note||''}}]);
+    o.total=total; o.months=months; o.note=note;
+    await Store.put('payments', o);
+    const tx=DATA.txns.find(x=>x.paymentId===pay.id);
+    if(tx && Number(tx.amount)!==total){
+      const t2=Object.assign({}, tx);
+      t2.hist=(t2.hist||[]).concat([{at:Date.now(), by:u.id, why:why||'تصحيح الدفعة المرتبطة', was:{amount:Number(tx.amount||0), label:tx.label||''}}]);
+      t2.amount=total; t2.details=months.map(ymLabel).join('، ');
+      await Store.put('txns', t2);
+    }
+    closeSheet(); render(); toast('حُفظ التصحيح');
+  };
+  document.querySelectorAll('[data-voidpay]').forEach(el=>el.addEventListener('click', async()=>{
+    const id=el.dataset.voidpay, pay=DATA.payments.find(x=>x.id===id); if(!pay) return;
+    if(!(canFinanceWrite(u)||isMutualHead(u))){ toast('لا صلاحية'); return; }
+    if(S.voidPay!==id){ S.voidPay=id; renderSheet(); return; }
+    await Store.put('payments', Object.assign({}, pay, {void:{at:Date.now(), by:u.id, why:val('#ep-why')||''}}));
+    const tx=DATA.txns.find(x=>x.paymentId===id);
+    if(tx) await Store.put('txns', Object.assign({}, tx, {void:{at:Date.now(), by:u.id, why:'إلغاء الدفعة المرتبطة'}}));
+    S.voidPay=null; closeSheet(); render(); toast('أُلغيت الدفعة وحركتها');
+  }));
+  document.querySelectorAll('[data-unvoidpay]').forEach(el=>el.addEventListener('click', async()=>{
+    const id=el.dataset.unvoidpay, pay=DATA.payments.find(x=>x.id===id); if(!pay) return;
+    if(!(canFinanceWrite(u)||isMutualHead(u))){ toast('لا صلاحية'); return; }
+    const o=Object.assign({}, pay); delete o.void; await Store.put('payments', o);
+    const tx=DATA.txns.find(x=>x.paymentId===id);
+    if(tx){ const t2=Object.assign({}, tx); delete t2.void; await Store.put('txns', t2); }
+    closeSheet(); render(); toast('أُعيد تفعيل الدفعة');
+  }));
+  const etSave=$('#et-save'); if(etSave) etSave.onclick=async()=>{
+    const id=(S.sheet||'').split(':')[1], t=DATA.txns.find(x=>x.id===id); if(!t) return;
+    if(!(canFinanceWrite(u)||isMutualHead(u)||isKhHead(u,(fundById(t.fundId)||{}).khId))){ toast('لا صلاحية'); return; }
+    const amt=num('#et-amt'), label=val('#et-label');
+    if(!label){ toast('اكتبي البيان'); return; }
+    if(!amt || amt<0){ toast('المبلغ غير صحيح'); return; }
+    const det=val('#et-det'), why=val('#et-why');
+    if(amt===Number(t.amount) && label===(t.label||'') && det===(t.details||'')){ toast('لا تغيير'); return; }
+    const o=Object.assign({}, t);
+    o.hist=(o.hist||[]).concat([{at:Date.now(), by:u.id, why:why||'', was:{amount:Number(t.amount||0), label:t.label||'', details:t.details||''}}]);
+    o.amount=amt; o.label=label; o.details=det;
+    await Store.put('txns', o);
+    closeSheet(); render(); toast('حُفظ التصحيح');
+  };
+  document.querySelectorAll('[data-voidtxn]').forEach(el=>el.addEventListener('click', async()=>{
+    const id=el.dataset.voidtxn, t=DATA.txns.find(x=>x.id===id); if(!t) return;
+    if(!(canFinanceWrite(u)||isMutualHead(u)||isKhHead(u,(fundById(t.fundId)||{}).khId))){ toast('لا صلاحية'); return; }
+    if(S.voidTxn!==id){ S.voidTxn=id; renderSheet(); return; }
+    await Store.put('txns', Object.assign({}, t, {void:{at:Date.now(), by:u.id, why:val('#et-why')||''}}));
+    S.voidTxn=null; closeSheet(); render(); toast('أُلغيت الحركة');
+  }));
+  document.querySelectorAll('[data-unvoidtxn]').forEach(el=>el.addEventListener('click', async()=>{
+    const id=el.dataset.unvoidtxn, t=DATA.txns.find(x=>x.id===id); if(!t) return;
+    if(!(canFinanceWrite(u)||isMutualHead(u)||isKhHead(u,(fundById(t.fundId)||{}).khId))){ toast('لا صلاحية'); return; }
+    const o=Object.assign({}, t); delete o.void; await Store.put('txns', o);
+    closeSheet(); render(); toast('أُعيد تفعيل الحركة');
+  }));
   const ekSave=$('#ek-save'); if(ekSave) ekSave.onclick=async()=>{
     if(!isSuper(u)){ toast('لا صلاحية'); return; }
     const id=(S.sheet||'').split(':')[1], k0=DATA.khs.find(x=>x.id===id); if(!k0) return;
