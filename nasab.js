@@ -197,10 +197,12 @@ function viewNasab(u){
   const nb = S.nb || (S.nb={});
   const pend = nbPending().length;
   let out = '<div class="seg">'+[['rel','قرابة شخصين'],['tree','بحث وشجرة']]
+    .concat(typeof madihView==='function'?[['madih','المدائح']]:[])
     .concat(canEditNasab(u)?[['add','إضافة'],['review','المراجعة'+(pend?' ('+nf(pend)+')':'')]]:[])
     .concat(isSuper(u)?[['import','استيراد']]:[])
     .map(s=>'<button data-seg="nasab:'+s[0]+'" class="'+(seg===s[0]?'on':'')+'">'+s[1]+'</button>').join('')+'</div>';
 
+  if(seg==='madih' && typeof madihView==='function') return out + madihView(u);   // المدائح لا تعتمد على شجرة النسب
   if(empty && seg!=='import'){
     return out + '<div class="card"><div class="empty"><span class="i">🌳</span>لم تُحمَّل شجرة الأنساب بعد'
       +(isSuper(u)?'<p class="tiny">استعملي تبويب «استيراد» لتحميل دفعة الأنساب.</p>':'')+'</div></div>';

@@ -59,6 +59,9 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);
   background:var(--bg);color:var(--ink);font:inherit;font-size:15px}
 input:focus,select,textarea:focus{outline:2px solid var(--green);outline-offset:1px}
 textarea{min-height:84px;resize:vertical}
+.poem{white-space:pre-wrap;line-height:2.1;font-size:16px;text-align:center;margin-top:10px;padding:14px 10px;
+  background:var(--green-l);border-radius:12px;color:var(--ink)}
+.poem.prose{text-align:justify;line-height:1.9;font-size:15px;background:var(--line)}
 .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:var(--green-l);color:var(--green)}
 .badge.gold{background:var(--gold-l);color:var(--gold)}
 .badge.red{background:var(--danger-l);color:var(--danger)}
@@ -129,8 +132,9 @@ td.n,th.n{font-variant-numeric:tabular-nums}
 <div id="app"><div class="empty" style="padding-top:40vh"><span class="i">⏳</span>جار التحميل…</div></div>
 <div id="sheet"></div>
 <div id="toast"></div>
-<script src="config.js?v=1797263576"></script>
-<script src="nasab.js?v=1797263576"></script>
+<script src="config.js?v=1797542726"></script>
+<script src="nasab.js?v=1797542726"></script>
+<script src="madih.js?v=1797542726"></script>
 <script>
 /* ============ أدوات عامة ============ */
 const $ = s => document.querySelector(s);
@@ -150,8 +154,8 @@ async function sha(txt){ const b=await crypto.subtle.digest('SHA-256', new TextE
 function toast(msg){ const t=$('#toast'); t.innerHTML='<div class="toast">'+esc(msg)+'</div>'; clearTimeout(t._h); t._h=setTimeout(()=>t.innerHTML='',2600); }
 
 /* ============ طبقة البيانات: قاعدة بيانات مشتركة أو تخزين محلي ============ */
-const COLLS = ['users','khs','families','funds','payments','txns','cases','posts','comments','committees','nasab','nbfix','nblog'];
-const DATA = { settings:{}, users:[], khs:[], families:[], funds:[], payments:[], txns:[], cases:[], posts:[], comments:[], committees:[], nasab:[], nbfix:[], nblog:[] };
+const COLLS = ['users','khs','families','funds','payments','txns','cases','posts','comments','committees','nasab','nbfix','nblog','poems'];
+const DATA = { settings:{}, users:[], khs:[], families:[], funds:[], payments:[], txns:[], cases:[], posts:[], comments:[], committees:[], nasab:[], nbfix:[], nblog:[], poems:[] };
 const CFG = {
   get url(){ return (window.SUPABASE_URL||'').trim() || (localStorage.getItem('tkf_sb_url')||'').trim(); },
   get key(){ return (window.SUPABASE_KEY||'').trim() || (localStorage.getItem('tkf_sb_key')||'').trim(); },
@@ -1050,6 +1054,7 @@ function bind(){
   on('[data-fund]','click',e=>openSheet('fund:'+e.currentTarget.dataset.fund));
   on('[data-committee]','click',e=>openSheet('committee:'+e.currentTarget.dataset.committee));
   if(typeof bindNasab==='function') bindNasab();
+  if(typeof bindMadih==='function') bindMadih();
   const sy=$('#do-sync'); if(sy) sy.onclick=async()=>{ await Store.sync(false); toast('تم التحديث'); };
   const lo=$('#logout'); if(lo) lo.onclick=()=>{ AUTH.out(); setMe(null); S.tab='home'; S.authView='login'; render(); };
   const gr=$('#go-register'); if(gr) gr.onclick=()=>{ S.authView='register'; render(); };
