@@ -358,9 +358,41 @@ function relPanel(p, u, sps){
     +'<button class="btn sm sec" data-nblink="daughter">➕ إضافة بنت</button></div>';
   if(sps.length) h += '<div style="height:8px"></div>'
     + sps.map(x=>'<button class="btn sm ghost" data-nbunsp="'+esc(x.id)+'" style="margin-top:4px">فكّ الزواج مع '+esc(x.n)+'</button>').join('');
+
+  // ===== أمهات الأبناء / آباء الأبناء: ربط الجميع بواحد، أو كل ابن على حدة =====
+  const kids = NB.kids(p.id);
+  if(kids.length){
+    const lbl = isF? 'الأب' : 'الأم';
+    const cands = sps.filter(x=> isF? x.g!=='f' : x.g==='f').slice();
+    kids.forEach(k=>{ const o = isF? k.p : k.m;
+      if(o && o!==p.id && !cands.some(c=>c.id===o)){ const x=NB.byId(o); if(x) cands.push(x); } });
+    const opts = (sel)=>'<option value="">— غير مسجَّل'+(isF?'':'ة')+' —</option>'
+      + cands.map(x=>'<option value="'+esc(x.id)+'"'+(sel===x.id?' selected':'')+'>'+esc(x.n)+(x.a?' ('+esc(x.a)+')':'')+'</option>').join('')
+      + '<option value="__other">— '+lbl+' آخر'+(isF?'':'ى')+'… —</option>';
+    const without = kids.filter(k=> !(isF? k.p : k.m)).length;
+    h += '<h3 style="font-size:14px;margin-top:16px">'+(isF?'آباء الأبناء':'أمهات الأبناء')+' ('+nf(kids.length)+')</h3>'
+      + '<p class="tiny">'+(without? nf(without)+' منهم بلا '+lbl+' مسجَّل'+(isF?'':'ة')+'. ' : '')
+      + 'غيّري الاختيار أمام أي اسم فيُحفظ في حينه.</p>';
+    if(cands.length){
+      h += '<div class="card" style="background:var(--green-l);border:0;padding:12px">'
+        + '<label>ربط الجميع بـ'+lbl+' واحد'+(isF?'':'ة')+'</label>'
+        + '<select id="bulk-par"><option value="">— اختاري —</option>'
+        + cands.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.n)+(x.a?' ('+esc(x.a)+')':'')+'</option>').join('')+'</select>'
+        + '<label class="tiny" style="display:flex;gap:8px;align-items:center;margin-top:8px">'
+        + '<input type="checkbox" id="bulk-all" style="width:auto">يشمل من له '+lbl+' مسجَّل'+(isF?'':'ة')+' (يستبدله)</label>'
+        + '<div style="height:8px"></div><button class="btn sm" id="bulk-go">ربط الجميع</button></div>';
+    }
+    h += kids.map(k=>{
+      const cur = isF? k.p : k.m;
+      return '<div class="item"><div class="av">'+(k.g==='f'?'♀':'♂')+'</div>'
+        + '<div class="bd"><div class="t">'+esc(k.n)+(k.a?' ('+esc(k.a)+')':'')+'</div>'
+        + '<select data-nbcp="'+esc(k.id)+'" style="margin:6px 0 0">'+opts(cur)+'</select></div></div>';
+    }).join('');
+  }
   if(lk && lk.pid === p.id){
     const titles = {father:'اختيار الأب', mother:'اختيار الأم',
-      spouse: isF?'إضافة زوج':'إضافة زوجة', son:'إضافة ابن', daughter:'إضافة بنت'};
+      spouse: isF?'إضافة زوج':'إضافة زوجة', son:'إضافة ابن', daughter:'إضافة بنت',
+      cparent: isF?'اختيار أب لهذا الابن':'اختيار أم لهذا الابن'};
     const kid = (lk.k==='son' || lk.k==='daughter');
     h += '<div class="card" style="border-color:var(--gold);margin-top:10px">'
       +'<h3 style="font-size:14px">'+esc(titles[lk.k]||'ربط')+'</h3>'
@@ -393,6 +425,45 @@ async function nbSetSpouse(aId, bId, on){
   upd(A, bId); upd(B, aId);
   await Store.put('nasab', A); await Store.put('nasab', B);
 }
+async function nbSetChildParent(childId, parentId){
+  const person = NB.byId(S.nb.person), c = NB.byId(childId);
+  if(!person || !c) return;
+  if(parentId){
+    if(parentId===childId){ toast('لا يصح'); return; }
+    if(NB.isDescendant(childId, parentId)){ toast('لا يصح: هذا الشخص من ذرية الابن'); render(); return; }
+  }
+  const o = Object.assign({}, c);
+  if(person.g === 'f') o.p = parentId || undefined; else o.m = parentId || undefined;
+  await Store.put('nasab', o);
+  if(parentId) await nbSetSpouse(person.id, parentId, true);   // الاشتراك في ولد زواج
+  await nbLog(childId, (person.g==='f'?'تعيين الأب لـ':'تعيين الأم لـ')+c.n+': '
+    + (parentId? ((NB.byId(parentId)||{}).n||'') : 'أُزيل'));
+  toast(parentId? 'تم الربط' : 'أُزيل الربط'); render();
+}
+async function nbBulkParent(){
+  const person = NB.byId(S.nb.person); if(!person) return;
+  const v = val('#bulk-par');
+  if(!v){ toast('اختاري الاسم أولا'); return; }
+  const all = !!($('#bulk-all') && $('#bulk-all').checked);
+  const isF = person.g === 'f';
+  const kids = NB.kids(person.id);
+  let n = 0, skip = 0;
+  for(let i=0; i<kids.length; i++){
+    const k = kids[i], cur = isF? k.p : k.m;
+    if(cur === v) continue;
+    if(cur && !all){ skip++; continue; }
+    if(k.id === v || NB.isDescendant(k.id, v)){ skip++; continue; }
+    const o = Object.assign({}, k);
+    if(isF) o.p = v; else o.m = v;
+    await Store.put('nasab', o); n++;
+  }
+  if(n){
+    await nbSetSpouse(person.id, v, true);
+    await nbLog(person.id, 'ربط '+n+' من الأبناء بـ'+((NB.byId(v)||{}).n||''));
+  }
+  toast(n? ('رُبط '+nf(n)+' من الأبناء'+(skip? ' · تُرك '+nf(skip) : '')) : 'لا تغيير');
+  render();
+}
 async function nbApplyLink(otherId){
   const lk = S.nb.link; if(!lk) return;
   const p = Object.assign({}, NB.byId(lk.pid)||{}); if(!p.id) return;
@@ -404,6 +475,10 @@ async function nbApplyLink(otherId){
     if(lk.k === 'father') p.p = otherId; else p.m = otherId;
     await Store.put('nasab', p);
     await nbLog(p.id, (lk.k==='father'?'ربط الأب: ':'ربط الأم: ')+p.n+' ← '+other.n);
+  } else if(lk.k === 'cparent'){
+    S.nb.link = null;
+    await nbSetChildParent(lk.cid, otherId);
+    return;
   } else if(lk.k === 'spouse'){
     await nbSetSpouse(p.id, otherId, true);
     await nbLog(p.id, 'ربط زواج: '+p.n+' — '+other.n);
@@ -424,7 +499,7 @@ async function nbCreateAndLink(){
   const p = NB.byId(lk.pid); if(!p) return;
   let g = 'm';
   if(lk.k === 'mother') g = 'f';
-  else if(lk.k === 'spouse') g = (p.g === 'f' ? 'm' : 'f');
+  else if(lk.k === 'spouse' || lk.k === 'cparent') g = (p.g === 'f' ? 'm' : 'f');
   else if(lk.k === 'daughter') g = 'f';
   const created = await nbAddPerson(name, g);
   await nbApplyLink(created.id);
@@ -460,12 +535,19 @@ function reportForm(p){
 function reviewView(u){
   const fixes = (DATA.nbfix||[]).slice().sort((a,b)=>(b.at||0)-(a.at||0));
   const open = fixes.filter(f=>f.status==='open');
-  const un = nbUnverified();
+  const rq = (S.nb.rq || '').trim();
+  const keep = rq? (function(){ const ok={}; NB.search(rq).forEach(x=>ok[x.id]=1); return ok; })() : null;
+  const un = keep? nbUnverified().filter(x=>keep[x.id]) : nbUnverified();
   const logs = (DATA.nblog||[]).slice().sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,20);
   let out = '<div class="grid3" style="margin-bottom:12px">'
     +'<div class="stat gold"><b>'+nf(open.length)+'</b><span>بلاغات مفتوحة</span></div>'
     +'<div class="stat"><b>'+nf(un.length)+'</b><span>لم تُراجَع</span></div>'
     +'<div class="stat green"><b>'+nf(NB.all().length-un.length)+'</b><span>معتمَدة</span></div></div>';
+  out += '<div class="card"><h2><span class="i">🔎</span>بحث في الشجرة</h2>'
+    +'<input id="rv-q" placeholder="اكتبي اسما لفتح صفحته أو لتصفية القوائم أدناه" value="'+esc(rq)+'">'
+    +'<div id="rv-res">'+(rq? resultList(NB.search(rq),'open',10) : '')+'</div>'
+    +(rq? '<p class="tiny">القوائم أدناه مُصفّاة على هذا البحث. <button class="btn sm ghost" id="rv-clear">إظهار الكل</button></p>' : '')
+    +'</div>';
   out += '<div class="card"><h2><span class="i">🚩</span>بلاغات الأعضاء</h2>'
     +(open.length? open.map(f=>'<div class="item"><div class="av">🚩</div><div class="bd">'
         +'<div class="t">'+esc(NB.byId(f.pid)?NB.label(NB.byId(f.pid),2):'(محذوف)')+'</div>'
@@ -478,8 +560,8 @@ function reviewView(u){
       +'<div class="bd"><div class="t">'+esc(x.n)+(x.a?' ('+esc(x.a)+')':'')+'</div>'
       +'<div class="tiny">'+esc(NB.chain(x,2))+(x.pg?' · ص'+nf(x.pg):'')+'</div></div></div>').join('')
     + (un.length>60?'<p class="tiny">… و'+nf(un.length-60)+' غيرها</p>':'')
-    + (un.length?'':'<div class="empty">كل الأسطر معتمدة 🎉</div>')+'</div>';
-  const orph = nbOrphans();
+    + (un.length?'':'<div class="empty">'+(rq?'لا نتائج في هذا البحث':'كل الأسطر معتمدة 🎉')+'</div>')+'</div>';
+  const orph = keep? nbOrphans().filter(x=>keep[x.id]) : nbOrphans();
   if(orph.length) out += '<div class="card" style="border-color:var(--gold)"><h2><span class="i">🧩</span>أسماء بلا صلة ('+nf(orph.length)+')</h2>'
     +'<p class="tiny">أسماء ذكرها الكتاب ولم يُربط بها أحد — أكثرها أمهات تُذكر في الملاحظات. ربط الواحدة منهن بأبنائها قد يفتح قرابات فرع كامل. افتحي الاسم ثم «ربط الصلات».</p>'
     + orph.map(x=>'<div class="item" data-nbopen="'+esc(x.id)+'"><div class="av">'+(x.g==='f'?'♀':'♂')+'</div>'
@@ -545,6 +627,21 @@ function bindNasab(){
     toast('فُكّ الربط'); render();
   }));
   const lka=$('#lk-add'); if(lka) lka.onclick=()=>nbCreateAndLink();
+  document.querySelectorAll('[data-nbcp]').forEach(el=>el.addEventListener('change', ()=>{
+    const cid = el.dataset.nbcp, v = el.value;
+    if(v === '__other'){ nb.link = {k:'cparent', pid:nb.person, cid:cid}; render(); return; }
+    nbSetChildParent(cid, v || null);
+  }));
+  const bg=$('#bulk-go'); if(bg) bg.onclick=()=>nbBulkParent();
+  const rv=$('#rv-q');
+  if(rv) rv.addEventListener('input', ()=>{
+    nb.rq = rv.value;
+    const box=$('#rv-res'); if(!box) return;
+    box.innerHTML = rv.value.trim()? resultList(NB.search(rv.value),'open',10) : '';
+    box.querySelectorAll('[data-nbopen]').forEach(el=>el.addEventListener('click',()=>{ nb.person=el.dataset.nbopen; S.seg.nasab='tree'; render(); }));
+  });
+  if(rv) rv.addEventListener('change', ()=>render());
+  const rvc=$('#rv-clear'); if(rvc) rvc.onclick=()=>{ nb.rq=''; render(); };
   document.querySelectorAll('[data-nbedit]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=el.dataset.nbedit; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; render(); }));
   document.querySelectorAll('[data-nbreport]').forEach(el=>el.addEventListener('click',()=>{ nb.report=el.dataset.nbreport; nb.edit=null; render(); }));
   document.querySelectorAll('[data-nbcancel]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=null; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; nb.link=null; render(); }));
