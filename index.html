@@ -874,7 +874,8 @@ function renderSheet(){
   else if(kind==='khs'){
     html = sheetWrap('إدارة الأفخاظ',
       DATA.khs.map(kk=>'<div class="item"><div class="av">👥</div><div class="bd"><div class="t">'+esc(kk.name)+'</div>'
-        +'<div class="tiny">'+nf(familiesOfKh(kk.id).length)+' عائلة · رئيس: '+esc(kk.headUserId?userName(kk.headUserId):'—')+'</div></div></div>').join('')
+        +'<div class="tiny">'+nf(familiesOfKh(kk.id).length)+' عائلة · '+nf(DATA.users.filter(x=>x.khId===kk.id).length)+' عضو · رئيس: '+esc(kk.headUserId?userName(kk.headUserId):'—')+'</div></div>'
+        +(isSuper(u)?'<button class="btn sm ghost" data-sheet="editkh:'+esc(kk.id)+'">تعديل</button>':'')+'</div>').join('')
       +'<label>إضافة فخظ</label><input id="kh-new" placeholder="اسم الفخظ">'
       +'<div style="height:10px"></div><button class="btn" id="kh-add">➕ إضافة</button>'
       +(DATA.khs.length?'':'<p class="tiny">اقتراح: أهل يحي آن أبوبك، أهل أبهنض، أهل محينية، أهل محمدالأمين، أهل الدوف</p>'));
@@ -962,6 +963,50 @@ function renderSheet(){
       +'<label>شهر البداية</label><input id="nf-start" type="month" value="'+esc(ym())+'">'
       +'<div style="height:14px"></div><button class="btn" data-newfund="'+esc(a1)+'">إنشاء الصندوق</button>');
   }
+  else if(kind==='editkh'){
+    const k0 = DATA.khs.find(x=>x.id===a1);
+    if(!k0 || !isSuper(u)){ closeSheet(); return; }
+    const fams = familiesOfKh(k0.id), mem = DATA.users.filter(x=>x.khId===k0.id);
+    const fnd = DATA.funds.filter(x=>x.khId===k0.id);
+    const busy = fams.length || mem.length || fnd.length;
+    html = sheetWrap('تعديل فخظ: '+k0.name,
+      '<label>اسم الفخظ</label><input id="ek-name" value="'+esc(k0.name||'')+'">'
+      +'<div style="height:12px"></div><button class="btn" id="ek-save">حفظ الاسم</button>'
+      +'<div style="height:16px"></div><h3 style="font-size:15px">حذف الفخظ</h3>'
+      +(busy
+        ? '<p class="tiny">لا يمكن الحذف: فيه '+nf(mem.length)+' عضوا و'+nf(fams.length)+' عائلة و'+nf(fnd.length)+' صندوقا. '
+          +'انقلي الأعضاء والعائلات إلى فخظ آخر أولا.</p>'
+        : (S.delKh===k0.id
+            ? '<button class="btn warn" data-delkh="'+esc(k0.id)+'">تأكيد الحذف نهائيا</button>'
+            : '<button class="btn ghost" data-delkh="'+esc(k0.id)+'">حذف الفخظ</button>')));
+  }
+  else if(kind==='editfam'){
+    const f0 = DATA.families.find(x=>x.id===a1);
+    if(!f0){ closeSheet(); return; }
+    if(!(isMutualHead(u)||isKhHead(u,f0.khId))){ toast('لا صلاحية'); closeSheet(); return; }
+    const mem = DATA.users.filter(x=>x.familyId===f0.id);
+    const pays = DATA.payments.filter(x=>x.familyId===f0.id);
+    const sisters = familiesOfKh(f0.khId).filter(x=>x.id!==f0.id);
+    html = sheetWrap('تعديل عائلة: '+f0.name,
+      '<label>اسم العائلة</label><input id="ef-name" value="'+esc(f0.name||'')+'">'
+      +(isMutualHead(u)? '<label>الفخظ</label><select id="ef-kh">'
+          +DATA.khs.map(k=>'<option value="'+esc(k.id)+'"'+(k.id===f0.khId?' selected':'')+'>'+esc(k.name)+'</option>').join('')+'</select>'
+          +'<p class="tiny">نقل العائلة ينقل معها أعضاءها إلى الفخظ الجديد.</p>' : '')
+      +'<div style="height:12px"></div><button class="btn" id="ef-save">حفظ</button>'
+      +'<div class="tiny" style="margin-top:14px">'+nf(mem.length)+' عضوا · '+nf(pays.length)+' دفعة مسجلة</div>'
+      +(sisters.length? '<h3 style="font-size:15px;margin-top:16px">دمج في عائلة أخرى</h3>'
+        +'<p class="tiny">تُنقل الأعضاء والدفعات إلى العائلة المختارة، ثم تُحذف هذه. يُستعمل عند تكرار العائلة بخطأ.</p>'
+        +'<select id="ef-merge"><option value="">— اختاري العائلة —</option>'
+        +sisters.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select>'
+        +'<div style="height:10px"></div><button class="btn sec" data-mergefam="'+esc(f0.id)+'">'
+        +(S.mergeFam===f0.id?'تأكيد الدمج':'دمج')+'</button>' : '')
+      +'<h3 style="font-size:15px;margin-top:16px">حذف العائلة</h3>'
+      +((mem.length||pays.length)
+        ? '<p class="tiny">لا يمكن الحذف: بها '+nf(mem.length)+' عضوا و'+nf(pays.length)+' دفعة. استعملي الدمج أو انقلي الأعضاء أولا.</p>'
+        : (S.delFam===f0.id
+            ? '<button class="btn warn" data-delfam="'+esc(f0.id)+'">تأكيد الحذف نهائيا</button>'
+            : '<button class="btn ghost" data-delfam="'+esc(f0.id)+'">حذف العائلة</button>')));
+  }
   else if(kind==='newfam'){
     html = sheetWrap('عائلة جديدة في '+khName(a1),
       '<label>اسم العائلة</label><input id="nfam-name" placeholder="مثال: عائلة أحمد ولد محمد">'
@@ -1015,7 +1060,8 @@ function renderSheet(){
         +(isMutualHead(u)||isKhHead(u,f.khId)?'<button class="btn sm ghost" data-exempt="'+esc(m.id)+'">'+(m.exempt?'إلغاء الإعفاء':'إعفاء')+'</button>':'')+'</div>').join('')
       +'<h3 style="font-size:15px;margin-top:16px">سجل الدفع</h3>'+(g?paymentsList(f.id,g.id):'')
       +'<div style="height:12px"></div>'+(canFinanceWrite(u)&&g?'<button class="btn" data-sheet="pay:'+esc(g.id)+'">تسجيل دفعة</button>':'')
-      +'<div style="height:8px"></div><button class="btn ghost no-print" onclick="window.print()">🖨️ تقرير PDF</button>');
+      +'<div style="height:8px"></div><button class="btn ghost no-print" onclick="window.print()">🖨️ تقرير PDF</button>'
+      +((isMutualHead(u)||isKhHead(u,f.khId))?'<div style="height:8px"></div><button class="btn sm ghost no-print" data-sheet="editfam:'+esc(f.id)+'">✏️ تعديل العائلة</button>':''));
   }
   else if(kind==='fund'){
     const f = fundById(a1); if(!f){ closeSheet(); return; }
@@ -1089,6 +1135,61 @@ function bindSheet(){
   on('[data-sheet]','click',e=>{ e.stopPropagation(); openSheet(e.currentTarget.dataset.sheet); });
   const u=me();
 
+  const ekSave=$('#ek-save'); if(ekSave) ekSave.onclick=async()=>{
+    if(!isSuper(u)){ toast('لا صلاحية'); return; }
+    const id=(S.sheet||'').split(':')[1], k0=DATA.khs.find(x=>x.id===id); if(!k0) return;
+    const nm=(val('#ek-name')||'').trim();
+    if(!nm){ toast('اكتبي اسم الفخظ'); return; }
+    if(DATA.khs.some(x=>x.id!==id && x.name===nm)){ toast('الاسم مستعمل لفخظ آخر'); return; }
+    await Store.put('khs', Object.assign({}, k0, {name:nm}));
+    closeSheet(); render(); toast('حُفظ الاسم');
+  };
+  document.querySelectorAll('[data-delkh]').forEach(el=>el.addEventListener('click', async()=>{
+    const id=el.dataset.delkh; if(!isSuper(u)){ toast('لا صلاحية'); return; }
+    if(DATA.users.some(x=>x.khId===id) || DATA.families.some(x=>x.khId===id) || DATA.funds.some(x=>x.khId===id)){
+      toast('لا يمكن الحذف: الفخظ مستعمل'); return; }
+    if(S.delKh!==id){ S.delKh=id; renderSheet(); return; }
+    await Store.del('khs', id); S.delKh=null; closeSheet(); render(); toast('حُذف الفخظ');
+  }));
+  const efSave=$('#ef-save'); if(efSave) efSave.onclick=async()=>{
+    const id=(S.sheet||'').split(':')[1], f0=DATA.families.find(x=>x.id===id); if(!f0) return;
+    if(!(isMutualHead(u)||isKhHead(u,f0.khId))){ toast('لا صلاحية'); return; }
+    const nm=(val('#ef-name')||'').trim();
+    if(!nm){ toast('اكتبي اسم العائلة'); return; }
+    const newKh = $('#ef-kh')? (val('#ef-kh')||f0.khId) : f0.khId;
+    if(DATA.families.some(x=>x.id!==id && x.khId===newKh && x.name===nm)){ toast('الاسم مستعمل لعائلة في الفخظ نفسه'); return; }
+    await Store.put('families', Object.assign({}, f0, {name:nm, khId:newKh}));
+    if(newKh!==f0.khId){
+      const mv=DATA.users.filter(x=>x.familyId===id && x.khId!==newKh);
+      for(const x of mv) await Store.put('users', Object.assign({}, x, {khId:newKh}));
+      if(mv.length) toast('نُقل '+nf(mv.length)+' عضوا إلى '+khName(newKh));
+    }
+    closeSheet(); render(); toast('حُفظت العائلة');
+  };
+  document.querySelectorAll('[data-mergefam]').forEach(el=>el.addEventListener('click', async()=>{
+    const id=el.dataset.mergefam, f0=DATA.families.find(x=>x.id===id); if(!f0) return;
+    if(!(isMutualHead(u)||isKhHead(u,f0.khId))){ toast('لا صلاحية'); return; }
+    const tgt=val('#ef-merge');
+    if(!tgt){ toast('اختاري العائلة التي تُدمج فيها'); return; }
+    const t0=DATA.families.find(x=>x.id===tgt);
+    if(!t0 || t0.khId!==f0.khId){ toast('الدمج داخل الفخظ نفسه فقط'); return; }
+    if(S.mergeFam!==id){ S.mergeFam=id; S.mergeTo=tgt; renderSheet(); return; }
+    const mv=DATA.users.filter(x=>x.familyId===id);
+    for(const x of mv) await Store.put('users', Object.assign({}, x, {familyId:tgt}));
+    const pm=DATA.payments.filter(x=>x.familyId===id);
+    for(const x of pm) await Store.put('payments', Object.assign({}, x, {familyId:tgt}));
+    await Store.del('families', id);
+    S.mergeFam=null; closeSheet(); render();
+    toast('دُمجت في '+t0.name+' — '+nf(mv.length)+' عضوا و'+nf(pm.length)+' دفعة');
+  }));
+  document.querySelectorAll('[data-delfam]').forEach(el=>el.addEventListener('click', async()=>{
+    const id=el.dataset.delfam, f0=DATA.families.find(x=>x.id===id); if(!f0) return;
+    if(!(isMutualHead(u)||isKhHead(u,f0.khId))){ toast('لا صلاحية'); return; }
+    if(DATA.users.some(x=>x.familyId===id) || DATA.payments.some(x=>x.familyId===id)){
+      toast('لا يمكن الحذف: العائلة مستعملة'); return; }
+    if(S.delFam!==id){ S.delFam=id; renderSheet(); return; }
+    await Store.del('families', id); S.delFam=null; closeSheet(); render(); toast('حُذفت العائلة');
+  }));
   const euFam=$('#eu-fam'); if(euFam) euFam.onchange=()=>{
     const w=$('#eu-famnew-wrap'); if(w) w.style.display = (euFam.value==='__new'?'block':'none');
   };
