@@ -673,6 +673,7 @@ function viewKhSpace(u, khId){
         +'<div class="t">'+esc(m.fullName)+'</div><div class="tiny">'+esc(m.phone||'')+' · '+nf(m.age)+' سنة · '+esc(m.familyId?famName(m.familyId):(m.familyRequest||'بدون عائلة'))+'</div>'
         +(roleLabels(m).length?'<div class="tiny" style="color:var(--green)">'+esc(roleLabels(m).join(' · '))+'</div>':'')+'</div>'
         +(m.status==='pending'?'<span class="badge gold">معلق</span>':(m.status==='rejected'?'<span class="badge red">مرفوض</span>':'<span class="badge ok">نشط</span>'))
+        +((isMutualHead(u)||isKhHead(u,khId))?'<button class="btn sm ghost" data-sheet="edituser:'+esc(m.id)+'">تعديل</button>':'')
         +'</div>').join('')
       + (mem.length?'':'<div class="empty">لا يوجد أعضاء</div>')+'</div>';
   }
@@ -740,6 +741,7 @@ function viewProfile(u){
     +'<div class="tiny">'+esc(u.phone)+' · '+nf(u.age)+' سنة</div>'
     +'<div class="tiny">'+esc(khName(u.khId))+' · '+esc(u.familyId?famName(u.familyId):'بدون عائلة')+'</div></div></div>'
     +(roleLabels(u).length?'<div class="chips" style="margin-top:10px">'+roleLabels(u).map(r=>'<span class="chip on">'+esc(r)+'</span>').join('')+'</div>':'')
+    +'<div style="height:12px"></div><button class="btn sm sec" data-sheet="edituser:'+esc(u.id)+'">✏️ تعديل معلومات حسابي</button>'
     +'</div>';
   if(di) out += '<div class="card"><h2><span class="i">🧾</span>سجل دفع عائلتي</h2>'+paymentsList(u.familyId,g.id)+'</div>';
   if(pendingForMe(u).length) out += '<div class="card" style="border-color:var(--gold)"><h2><span class="i">🔔</span>طلبات فتح الحساب</h2>'
@@ -802,6 +804,31 @@ function renderSheet(){
       +'<label>شهر بداية الاحتساب</label><input id="st-start" type="month" value="'+esc(g?(g.startMonth||DATA.settings.startMonth):DATA.settings.startMonth)+'">'
       +'<label>العملة</label><input id="st-cur" value="'+esc(DATA.settings.currency||'أوقية')+'">'
       +'<div style="height:14px"></div><button class="btn" id="st-save">حفظ</button>');
+  }
+  else if(kind==='edituser'){
+    const t = DATA.users.find(x=>x.id===a1); if(!t){ closeSheet(); return; }
+    const self = t.id===u.id;
+    const admin = isMutualHead(u) || isKhHead(u, t.khId);
+    if(!self && !admin){ toast('لا صلاحية لتعديل هذا الحساب'); closeSheet(); return; }
+    const fams = familiesOfKh(t.khId);
+    html = sheetWrap(self?'تعديل معلومات حسابي':'تعديل معلومات '+t.fullName,
+      '<label>الإسم الكامل</label><input id="eu-name" value="'+esc(t.fullName||'')+'">'
+      +'<label>العمر</label><input id="eu-age" inputmode="numeric" value="'+esc(t.age||'')+'">'
+      +(admin
+        ? '<label>الهاتف</label><input id="eu-phone" inputmode="tel" value="'+esc(t.phone||'')+'">'
+          +'<p class="tiny">هذا رقم التعريف في التطبيق. رقم الدخول إلى الحساب لا يتغير بتغييره.</p>'
+        : '<label>الهاتف</label><input value="'+esc(t.phone||'')+'" disabled>'
+          +'<p class="tiny">لتغيير الرقم راجعي رئيس فخذك أو المشرف العام.</p>')
+      +(admin
+        ? '<label>الفخظ</label><select id="eu-kh">'+DATA.khs.map(k=>'<option value="'+esc(k.id)+'"'+(k.id===t.khId?' selected':'')+'>'+esc(k.name)+'</option>').join('')+'</select>'
+          +'<p class="tiny">تغيير الفخظ يلغي ارتباط العائلة الحالية.</p>'
+        : '<label>الفخظ</label><input value="'+esc(khName(t.khId))+'" disabled>')
+      +'<label>العائلة</label><select id="eu-fam"><option value="">— بدون عائلة —</option>'
+        + fams.map(f=>'<option value="'+esc(f.id)+'"'+(f.id===t.familyId?' selected':'')+'>'+esc(f.name)+'</option>').join('')
+        + '<option value="__new">— عائلة جديدة —</option></select>'
+      +'<div id="eu-famnew-wrap" style="display:none"><label>اسم العائلة الجديدة</label><input id="eu-famnew" placeholder="مثال: عائلة محمد ولد أحمد"></div>'
+      +'<p class="tiny">الاشتراك يُحسب على العائلة، فتغيير العائلة ينقل معه المستحقات.</p>'
+      +'<div style="height:14px"></div><button class="btn" id="eu-save">حفظ</button>');
   }
   else if(kind==='subscription'){
     html = sheetWrap('الاشتراك الشهري',
@@ -1057,6 +1084,41 @@ function bindSheet(){
   on('[data-sheet]','click',e=>{ e.stopPropagation(); openSheet(e.currentTarget.dataset.sheet); });
   const u=me();
 
+  const euFam=$('#eu-fam'); if(euFam) euFam.onchange=()=>{
+    const w=$('#eu-famnew-wrap'); if(w) w.style.display = (euFam.value==='__new'?'block':'none');
+  };
+  const euSave=$('#eu-save'); if(euSave) euSave.onclick=async()=>{
+    const id=(S.sheet||'').split(':')[1];
+    const t=DATA.users.find(x=>x.id===id); if(!t){ closeSheet(); return; }
+    const self=t.id===u.id, admin=isMutualHead(u)||isKhHead(u,t.khId);
+    if(!self && !admin){ toast('لا صلاحية لتعديل هذا الحساب'); return; }
+    const name=(val('#eu-name')||'').trim();
+    if(!name){ toast('اكتبي الإسم الكامل'); return; }
+    const age=parseInt(val('#eu-age'),10);
+    if(!age || age<1 || age>120){ toast('العمر غير صحيح'); return; }
+    const o=Object.assign({}, t); o.fullName=name; o.age=age;
+    if(admin && $('#eu-phone')){
+      const ph=String(val('#eu-phone')||'').replace(/\D/g,'');
+      if(!ph){ toast('اكتبي رقم الهاتف'); return; }
+      if(DATA.users.some(x=>x.id!==t.id && String(x.phone||'').replace(/\D/g,'')===ph)){ toast('الرقم مسجل لعضو آخر'); return; }
+      o.phone=ph;
+    }
+    let newKh=o.khId;
+    if(admin && $('#eu-kh')) newKh = val('#eu-kh') || o.khId;
+    const khChanged = newKh!==t.khId;
+    o.khId = newKh;
+    const fv = $('#eu-fam')? val('#eu-fam') : (t.familyId||'');
+    if(fv==='__new'){
+      const fn=(val('#eu-famnew')||'').trim();
+      if(!fn){ toast('اكتبي اسم العائلة الجديدة'); return; }
+      const f={ id:uid('fam'), name:fn, khId:newKh, at:Date.now(), by:u.id };
+      await Store.put('families', f); o.familyId=f.id;
+    } else if(khChanged){ o.familyId=null; }
+    else { o.familyId = fv || null; }
+    await Store.put('users', o);
+    closeSheet(); render();
+    toast(khChanged? 'حُفظت المعلومات — راجعي العائلة بعد تغيير الفخظ' : 'حُفظت المعلومات');
+  };
   const stSave=$('#st-save'); if(stSave) stSave.onclick=async()=>{
     await Store.saveSettings({ tribeName:val('#st-name')||'التعاضدية', monthlyPerFasting:num('#st-amt'),
       fastingAge:num('#st-age')||15, startMonth:val('#st-start')||ym(), currency:val('#st-cur')||'أوقية' });
