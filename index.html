@@ -14,10 +14,23 @@
   --r:16px;
 }
 @media (prefers-color-scheme: dark){
-  :root{--bg:#0f1512;--card:#19211d;--ink:#eaf1ed;--muted:#9aaaa2;--line:#2a352f;
+  :root:not([data-theme]){--bg:#0f1512;--card:#19211d;--ink:#eaf1ed;--muted:#9aaaa2;--line:#2a352f;
   --green:#2a9d7a;--green-d:#1d7a5c;--green-l:#15271f;--gold:#d9a84e;--gold-l:#2a2113;
   --danger-l:#2b1716;--ok-l:#122a1c;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);}
 }
+:root[data-theme="dark"]{--bg:#0f1512;--card:#19211d;--ink:#eaf1ed;--muted:#9aaaa2;--line:#2a352f;
+  --green:#2a9d7a;--green-d:#1d7a5c;--green-l:#15271f;--gold:#d9a84e;--gold-l:#2a2113;
+  --danger-l:#2b1716;--ok-l:#122a1c;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);}
+:root[data-theme="paper"]{          /* ورقي: مريح للقراءة الطويلة */
+  --bg:#f3ece0;--card:#fbf6ec;--ink:#2b2318;--muted:#7a6a55;--line:#e2d6c2;
+  --green:#5a6b3a;--green-d:#44522c;--green-l:#eaf0dd;--gold:#a9782b;--gold-l:#f6ecd8;}
+:root[data-theme="night"]{          /* ليلي داكن جدا */
+  --bg:#07090c;--card:#101620;--ink:#e8eef7;--muted:#93a1b5;--line:#1e2838;
+  --green:#3b82f6;--green-d:#1d4ed8;--green-l:#121c2b;--gold:#eab308;--gold-l:#2a2310;
+  --danger-l:#2b1716;--ok-l:#122a1c;--shadow:0 1px 2px rgba(0,0,0,.5),0 4px 16px rgba(0,0,0,.4);}
+:root[data-theme="sand"]{           /* رملي */
+  --bg:#efe7db;--card:#ffffff;--ink:#1f1a12;--muted:#6f6555;--line:#ded2c0;
+  --green:#8a5a2b;--green-d:#6b4520;--green-l:#f3e7d8;--gold:#1f6f5c;--gold-l:#e3f1ec;}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
 body{
@@ -62,14 +75,15 @@ textarea{min-height:84px;resize:vertical}
 .shwrap{overflow:auto;margin-top:12px;padding:10px 0;border-top:1px solid var(--line)}
 .shwrap svg{display:block}
 @media print{ .shwrap{overflow:visible} .shwrap svg{width:100%!important;height:auto!important} }
-.shn rect{fill:#fff;stroke:var(--green);stroke-width:1.5}
-.shn.fem rect{stroke:#8b5cf6;fill:#faf7ff}
-.shn.root rect{stroke-width:3;fill:var(--green-l)}
-.shn.anc rect{stroke-dasharray:4 3;fill:#fafafa}
-.shn text{font-family:inherit;font-size:13px;fill:var(--ink)}
-.shn text.shs{font-size:10px;fill:#777}
+.shn rect{fill:var(--card);stroke:var(--green);stroke-width:1.6}
+.shn.fem rect{stroke:var(--gold)}
+.shn.root rect{stroke-width:3.2;fill:var(--green-l)}
+.shn.anc rect{stroke-dasharray:4 3;opacity:.92}
+.shn text{font-family:inherit;font-size:14px;font-weight:700;fill:var(--ink)}
+.shn text.shs{font-size:11px;font-weight:500;fill:var(--muted)}
+.shn{cursor:pointer}
 .shl path{fill:none;stroke:var(--green);stroke-width:1.4;opacity:.75}
-.shml path.shm{fill:none;stroke:#8b5cf6;stroke-width:1.4;stroke-dasharray:5 4;opacity:.85}
+.shml path.shm{fill:none;stroke:var(--gold);stroke-width:1.6;stroke-dasharray:5 4;opacity:.9}
 .poem{white-space:pre-wrap;line-height:2.1;font-size:16px;text-align:center;margin-top:10px;padding:14px 10px;
   background:var(--green-l);border-radius:12px;color:var(--ink)}
 .poem.prose{text-align:justify;line-height:1.9;font-size:15px;background:var(--line)}
@@ -147,6 +161,7 @@ td.n,th.n{font-variant-numeric:tabular-nums}
 /* تحميل ملفات البرنامج برقم نسخة يتجدد كل عشر دقائق، كي يصل التحديث
    إلى الأجهزة من تلقاء نفسه بدل أن تعرض المتصفحات النسخة المحفوظة عندها */
 (function(){
+  try{ var t=localStorage.getItem('taadudia_theme'); if(t && t!=='auto') document.documentElement.setAttribute('data-theme', t); }catch(e){}
   var v = Math.floor(Date.now()/600000);
   ['config.js','nasab.js','shajara.js','madih.js'].forEach(function(f){
     document.write('<scr'+'ipt src="'+f+'?v='+v+'"></scr'+'ipt>');
@@ -398,6 +413,13 @@ function dueInfo(fid, fundId){
   const due = months.length * perMonth;
   const paid = paidTotal(fid, fundId);
   return { due, paid, arrears: Math.max(0, due-paid), months, unpaid, perMonth, advance: Math.max(0, paid-due) };
+}
+function themeNow(){ try{ return localStorage.getItem('taadudia_theme') || 'auto'; }catch(e){ return 'auto'; } }
+function setTheme(t){
+  try{ localStorage.setItem('taadudia_theme', t); }catch(e){}
+  if(t === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', t);
+  render();
 }
 function isVoid(x){ return !!(x && x.void); }   // سجل ملغى: يبقى محفوظا ولا يدخل الحسابات
 function fundBalance(fundId){
@@ -774,6 +796,12 @@ function viewProfile(u){
     +(roleLabels(u).length?'<div class="chips" style="margin-top:10px">'+roleLabels(u).map(r=>'<span class="chip on">'+esc(r)+'</span>').join('')+'</div>':'')
     +'<div style="height:12px"></div><button class="btn sm sec" data-sheet="edituser:'+esc(u.id)+'">✏️ تعديل معلومات حسابي</button>'
     +'</div>';
+  const th = themeNow();
+  out += '<div class="card"><h2><span class="i">🎨</span>مظهر التطبيق</h2>'
+    +'<p class="tiny">يُحفظ في هذا الجهاز وحده.</p><div class="seg">'
+    + [['auto','حسب الجهاز'],['light','فاتح'],['dark','داكن'],['paper','ورقي'],['night','ليلي'],['sand','رملي']]
+      .map(t=>'<button data-theme-set="'+t[0]+'" class="'+(th===t[0]?'on':'')+'">'+t[1]+'</button>').join('')
+    +'</div></div>';
   if(di) out += '<div class="card"><h2><span class="i">🧾</span>سجل دفع عائلتي</h2>'+paymentsList(u.familyId,g.id)+'</div>';
   if(pendingForMe(u).length) out += '<div class="card" style="border-color:var(--gold)"><h2><span class="i">🔔</span>طلبات فتح الحساب</h2>'
     +'<p class="muted">'+nf(pendingForMe(u).length)+' طلب بانتظار الموافقة</p><button class="btn sec" data-sheet="approvals">مراجعة الطلبات</button></div>';
@@ -1180,6 +1208,7 @@ function bind(){
   on('[data-fund]','click',e=>openSheet('fund:'+e.currentTarget.dataset.fund));
   on('[data-committee]','click',e=>openSheet('committee:'+e.currentTarget.dataset.committee));
   if(typeof bindNasab==='function') bindNasab();
+  document.querySelectorAll('[data-theme-set]').forEach(el=>el.addEventListener('click',()=>setTheme(el.dataset.themeSet)));
   if(typeof bindShajara==='function') bindShajara();
   if(typeof bindMadih==='function') bindMadih();
   const sy=$('#do-sync'); if(sy) sy.onclick=async()=>{ await Store.sync(false); toast('تم التحديث'); };

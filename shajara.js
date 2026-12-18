@@ -120,7 +120,8 @@ function shajaraView(u){
     + '<button data-shfit="1" class="'+(sh.fit?'on':'')+'">ملء العرض</button>'
     + '<button data-shz="+">+ تكبير</button></div>'
     + '<div class="shwrap">'+shSvg(sh.root, sh.depth, sh.showM)+'</div>'
-    + '<p class="tiny">🟩 ذكر · 🟪 أنثى · الخط المتقطع صلة أم</p>'
+    + '<p class="tiny">الإطار الأخضر ذكر · الذهبي أنثى · المتقطع فوق المركز أصوله · '
+    + 'الخط الذهبي المنحني صلة أم بولدها</p>'
     + '</div>';
   return out;
 }
