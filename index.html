@@ -132,9 +132,16 @@ td.n,th.n{font-variant-numeric:tabular-nums}
 <div id="app"><div class="empty" style="padding-top:40vh"><span class="i">⏳</span>جار التحميل…</div></div>
 <div id="sheet"></div>
 <div id="toast"></div>
-<script src="config.js?v=1797542726"></script>
-<script src="nasab.js?v=1797542726"></script>
-<script src="madih.js?v=1797542726"></script>
+<script>
+/* تحميل ملفات البرنامج برقم نسخة يتجدد كل عشر دقائق، كي يصل التحديث
+   إلى الأجهزة من تلقاء نفسه بدل أن تعرض المتصفحات النسخة المحفوظة عندها */
+(function(){
+  var v = Math.floor(Date.now()/600000);
+  ['config.js','nasab.js','madih.js'].forEach(function(f){
+    document.write('<scr'+'ipt src="'+f+'?v='+v+'"></scr'+'ipt>');
+  });
+})();
+</script>
 <script>
 /* ============ أدوات عامة ============ */
 const $ = s => document.querySelector(s);
