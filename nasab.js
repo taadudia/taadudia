@@ -355,7 +355,9 @@ function relPanel(p, u, sps){
       '<button class="btn sm sec" data-nblink="spouse">'+(isF?'إضافة زوج':'إضافة زوجة')+'</button>');
   h += '<div class="grid2" style="margin-top:8px">'
     +'<button class="btn sm sec" data-nblink="son">➕ إضافة ابن</button>'
-    +'<button class="btn sm sec" data-nblink="daughter">➕ إضافة بنت</button></div>';
+    +'<button class="btn sm sec" data-nblink="daughter">➕ إضافة بنت</button></div>'
+    +'<button class="btn sm ghost" data-nblink="merge" style="margin-top:8px">⇄ دمج هذا الاسم مع سجل مكرر</button>';
+  h += mergeBox();
   if(sps.length) h += '<div style="height:8px"></div>'
     + sps.map(x=>'<button class="btn sm ghost" data-nbunsp="'+esc(x.id)+'" style="margin-top:4px">فكّ الزواج مع '+esc(x.n)+'</button>').join('');
 
@@ -392,7 +394,8 @@ function relPanel(p, u, sps){
   if(lk && lk.pid === p.id){
     const titles = {father:'اختيار الأب', mother:'اختيار الأم',
       spouse: isF?'إضافة زوج':'إضافة زوجة', son:'إضافة ابن', daughter:'إضافة بنت',
-      cparent: isF?'اختيار أب لهذا الابن':'اختيار أم لهذا الابن'};
+      cparent: isF?'اختيار أب لهذا الابن':'اختيار أم لهذا الابن',
+      merge:'اختيار السجل المكرر لدمجه'};
     const kid = (lk.k==='son' || lk.k==='daughter');
     h += '<div class="card" style="border-color:var(--gold);margin-top:10px">'
       +'<h3 style="font-size:14px">'+esc(titles[lk.k]||'ربط')+'</h3>'
@@ -464,6 +467,87 @@ async function nbBulkParent(){
   toast(n? ('رُبط '+nf(n)+' من الأبناء'+(skip? ' · تُرك '+nf(skip) : '')) : 'لا تغيير');
   render();
 }
+/* ===== دمج شخصين مكررين: تُنقل الصلات كلها إلى الباقي ثم يُحذف المكرر ===== */
+function nbMergeInfo(dupId, keepId){
+  const dup = NB.byId(dupId), keep = NB.byId(keepId);
+  if(!dup || !keep) return null;
+  const kids = NB.all().filter(x=>x.p===dupId || x.m===dupId);
+  const sps = NB.spouses(dupId).filter(x=>x.id!==keepId);
+  const fills = [];
+  ['p','m','a','pg','kh','note'].forEach(f=>{ if(!keep[f] && dup[f]) fills.push(f); });
+  const clash = [];
+  if(keep.p && dup.p && keep.p!==dup.p) clash.push('الأب');
+  if(keep.m && dup.m && keep.m!==dup.m) clash.push('الأم');
+  if(keep.g && dup.g && keep.g!==dup.g) clash.push('الجنس');
+  const cyc = NB.isDescendant(dupId, keepId) || NB.isDescendant(keepId, dupId);
+  const fixes = (DATA.nbfix||[]).filter(f=>f.pid===dupId).length;
+  return {dup, keep, kids, sps, fills, clash, cyc, fixes};
+}
+async function nbMerge(dupId, keepId){
+  const info = nbMergeInfo(dupId, keepId);
+  if(!info){ toast('تعذر الدمج'); return; }
+  if(dupId === keepId){ toast('لا يمكن دمج الاسم بنفسه'); return; }
+  if(info.cyc){ toast('لا يصح: أحدهما من أصول الآخر أو من ذريته'); return; }
+  const keep = Object.assign({}, info.keep);
+  info.fills.forEach(f=>{ keep[f] = info.dup[f]; });
+  if(!keep.g && info.dup.g) keep.g = info.dup.g;
+  const extra = 'دُمج معه سجل مكرر باسم «'+(info.dup.n||'')+'»'
+    + (info.dup.pg? ' (ص'+info.dup.pg+')' : '')
+    + (info.clash.length? ' — اختلف فيهما: '+info.clash.join('، ')+'، وأُبقي ما في هذا السجل' : '');
+  keep.note = (keep.note? keep.note+' · ' : '') + extra;
+  keep.q = 1;
+  // نقل الأبناء
+  for(let i=0; i<info.kids.length; i++){
+    const k = Object.assign({}, info.kids[i]);
+    if(k.p === dupId) k.p = keepId;
+    if(k.m === dupId) k.m = keepId;
+    await Store.put('nasab', k);
+  }
+  // نقل الأزواج من الطرفين
+  for(let i=0; i<info.sps.length; i++){
+    const other = Object.assign({}, NB.byId(info.sps[i].id) || {});
+    if(!other.id) continue;
+    const list = (other.sp||[]).filter(x=>x!==dupId && x!==keepId);
+    list.push(keepId); other.sp = list;
+    await Store.put('nasab', other);
+    const kl = (keep.sp||[]).filter(x=>x!==other.id && x!==dupId);
+    kl.push(other.id); keep.sp = kl;
+  }
+  if(keep.sp) keep.sp = keep.sp.filter(x=>x!==dupId && x!==keepId);
+  await Store.put('nasab', keep);
+  // تحويل البلاغات
+  const fx = (DATA.nbfix||[]).filter(f=>f.pid===dupId);
+  for(let i=0; i<fx.length; i++) await Store.put('nbfix', Object.assign({}, fx[i], {pid:keepId}));
+  await Store.del('nasab', dupId);
+  await nbLog(keepId, 'دمج سجلين: «'+(info.dup.n||'')+'» في «'+(keep.n||'')+'» — '
+    + nf(info.kids.length)+' من الأبناء و'+nf(info.sps.length)+' من الأزواج');
+  S.nb.merge = null; S.nb.link = null;
+  if(S.nb.person === dupId) S.nb.person = keepId;
+  toast('تم الدمج'); render();
+}
+function mergeBox(){
+  const mg = S.nb.merge; if(!mg) return '';
+  const info = nbMergeInfo(mg.dup, mg.keep);
+  if(!info) return '';
+  const line = x => esc(x.n) + (x.a? ' ('+esc(x.a)+')' : '') + ' — ' + esc(NB.chain(x,3) || 'بلا أب مسجَّل');
+  return '<div class="card" style="border-color:var(--gold)">'
+    + '<h3 style="font-size:15px">دمج سجلين</h3>'
+    + '<div class="item"><div class="av">✅</div><div class="bd"><div class="t">يبقى: '+line(info.keep)+'</div>'
+      + '<div class="tiny">'+nf(NB.kids(info.keep.id).length)+' من الأبناء مسجَّلون له</div></div></div>'
+    + '<div class="item"><div class="av">🗑️</div><div class="bd"><div class="t">يُحذف: '+line(info.dup)+'</div>'
+      + '<div class="tiny">تُنقل منه '+nf(info.kids.length)+' من الأبناء و'+nf(info.sps.length)+' من الأزواج'
+      + (info.fixes? ' و'+nf(info.fixes)+' من البلاغات' : '')+'</div></div></div>'
+    + (info.fills.length? '<p class="tiny">يُستكمل من المحذوف ما ينقص الباقي: '
+        + esc(info.fills.map(f=>({p:'الأب',m:'الأم',a:'اللقب',pg:'الصفحة',kh:'الفخظ',note:'الملاحظة'})[f]).join('، '))+'.</p>' : '')
+    + (info.clash.length? '<p class="tiny">⚠️ يختلف السجلان في: '+esc(info.clash.join('، '))
+        + ' — يُبقى ما في السجل الباقي، ويُذكر الاختلاف في ملاحظته.</p>' : '')
+    + (info.cyc? '<p class="tiny">⚠️ لا يصح الدمج: أحدهما من أصول الآخر أو من ذريته.</p>' : '')
+    + '<div class="grid2" style="margin-top:10px">'
+    + (info.cyc? '' : '<button class="btn sm" data-nbmergego="1">تأكيد الدمج</button>')
+    + '<button class="btn sm ghost" data-nbmergeswap="1">اعكسي: أبقي الآخر</button></div>'
+    + '<button class="btn sm ghost" data-nbcancel="1" style="margin-top:8px">إلغاء</button>'
+    + '<p class="tiny">الدمج لا رجعة فيه. يُسجَّل في سجل التعديلات باسمك.</p></div>';
+}
 async function nbApplyLink(otherId){
   const lk = S.nb.link; if(!lk) return;
   const p = Object.assign({}, NB.byId(lk.pid)||{}); if(!p.id) return;
@@ -475,6 +559,10 @@ async function nbApplyLink(otherId){
     if(lk.k === 'father') p.p = otherId; else p.m = otherId;
     await Store.put('nasab', p);
     await nbLog(p.id, (lk.k==='father'?'ربط الأب: ':'ربط الأم: ')+p.n+' ← '+other.n);
+  } else if(lk.k === 'merge'){
+    S.nb.link = null;
+    S.nb.merge = {dup:otherId, keep:p.id};   // الافتراض: يبقى الذي فُتحت صفحته
+    render(); return;
   } else if(lk.k === 'cparent'){
     S.nb.link = null;
     await nbSetChildParent(lk.cid, otherId);
@@ -633,6 +721,12 @@ function bindNasab(){
     nbSetChildParent(cid, v || null);
   }));
   const bg=$('#bulk-go'); if(bg) bg.onclick=()=>nbBulkParent();
+  document.querySelectorAll('[data-nbmergego]').forEach(el=>el.addEventListener('click',()=>{
+    if(nb.merge) nbMerge(nb.merge.dup, nb.merge.keep);
+  }));
+  document.querySelectorAll('[data-nbmergeswap]').forEach(el=>el.addEventListener('click',()=>{
+    if(nb.merge){ nb.merge = {dup:nb.merge.keep, keep:nb.merge.dup}; render(); }
+  }));
   const rv=$('#rv-q');
   if(rv) rv.addEventListener('input', ()=>{
     nb.rq = rv.value;
@@ -644,7 +738,7 @@ function bindNasab(){
   const rvc=$('#rv-clear'); if(rvc) rvc.onclick=()=>{ nb.rq=''; render(); };
   document.querySelectorAll('[data-nbedit]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=el.dataset.nbedit; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; render(); }));
   document.querySelectorAll('[data-nbreport]').forEach(el=>el.addEventListener('click',()=>{ nb.report=el.dataset.nbreport; nb.edit=null; render(); }));
-  document.querySelectorAll('[data-nbcancel]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=null; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; nb.link=null; render(); }));
+  document.querySelectorAll('[data-nbcancel]').forEach(el=>el.addEventListener('click',()=>{ nb.edit=null; nb.report=null; nb.e=null; nb.em=null; nb.draft=null; nb.link=null; nb.merge=null; render(); }));
   document.querySelectorAll('[data-nbsave]').forEach(el=>el.addEventListener('click',async()=>{
     const p = Object.assign({}, NB.byId(el.dataset.nbsave)); if(!p) return;
     const before = p.n+(p.a?' ('+p.a+')':'');
