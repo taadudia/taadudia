@@ -197,11 +197,13 @@ function viewNasab(u){
   const nb = S.nb || (S.nb={});
   const pend = nbPending().length;
   let out = '<div class="seg">'+[['rel','قرابة شخصين'],['tree','بحث وشجرة']]
+    .concat(typeof shajaraView==='function'?[['chart','المشجرة']]:[])
     .concat(typeof madihView==='function'?[['madih','المدائح']]:[])
     .concat(canEditNasab(u)?[['add','إضافة'],['review','المراجعة'+(pend?' ('+nf(pend)+')':'')]]:[])
     .concat(isSuper(u)?[['import','استيراد']]:[])
     .map(s=>'<button data-seg="nasab:'+s[0]+'" class="'+(seg===s[0]?'on':'')+'">'+s[1]+'</button>').join('')+'</div>';
 
+  if(seg==='chart' && typeof shajaraView==='function') return out + shajaraView(u);
   if(seg==='madih' && typeof madihView==='function') return out + madihView(u);   // المدائح لا تعتمد على شجرة النسب
   if(empty && seg!=='import'){
     return out + '<div class="card"><div class="empty"><span class="i">🌳</span>لم تُحمَّل شجرة الأنساب بعد'
@@ -330,7 +332,7 @@ function resultList(list, mode, limit){
   if(!list.length) return '<div class="empty tiny">لا نتائج</div>';
   const lim = limit||40, more = list.length-lim;
   return (more>0? '<p class="tiny">أول '+nf(lim)+' من '+nf(list.length)+' — أكملي الاسم لتضييق النتائج</p>':'')
-    + list.slice(0,lim).map(p=>'<div class="item" data-'+(mode==='open'?'nbopen':'nbsel')+'="'+esc(p.id)+'">'
+    + list.slice(0,lim).map(p=>'<div class="item" data-'+(mode==='open'?'nbopen':(mode==='shpick'?'shpick':'nbsel'))+'="'+esc(p.id)+'">'
     +'<div class="av">'+(p.g==='f'?'♀':'♂')+'</div><div class="bd"><div class="t">'+esc(p.n)+(p.a?' ('+esc(p.a)+')':'')+'</div>'
     +'<div class="tiny">'+esc(NB.chain(p,4))+'</div></div></div>').join('');
 }

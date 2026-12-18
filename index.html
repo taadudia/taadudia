@@ -59,6 +59,17 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);
   background:var(--bg);color:var(--ink);font:inherit;font-size:15px}
 input:focus,select,textarea:focus{outline:2px solid var(--green);outline-offset:1px}
 textarea{min-height:84px;resize:vertical}
+.shwrap{overflow:auto;margin-top:12px;padding:10px 0;border-top:1px solid var(--line)}
+.shwrap svg{display:block}
+@media print{ .shwrap{overflow:visible} .shwrap svg{width:100%!important;height:auto!important} }
+.shn rect{fill:#fff;stroke:var(--green);stroke-width:1.5}
+.shn.fem rect{stroke:#8b5cf6;fill:#faf7ff}
+.shn.root rect{stroke-width:3;fill:var(--green-l)}
+.shn.anc rect{stroke-dasharray:4 3;fill:#fafafa}
+.shn text{font-family:inherit;font-size:13px;fill:var(--ink)}
+.shn text.shs{font-size:10px;fill:#777}
+.shl path{fill:none;stroke:var(--green);stroke-width:1.4;opacity:.75}
+.shml path.shm{fill:none;stroke:#8b5cf6;stroke-width:1.4;stroke-dasharray:5 4;opacity:.85}
 .poem{white-space:pre-wrap;line-height:2.1;font-size:16px;text-align:center;margin-top:10px;padding:14px 10px;
   background:var(--green-l);border-radius:12px;color:var(--ink)}
 .poem.prose{text-align:justify;line-height:1.9;font-size:15px;background:var(--line)}
@@ -137,7 +148,7 @@ td.n,th.n{font-variant-numeric:tabular-nums}
    إلى الأجهزة من تلقاء نفسه بدل أن تعرض المتصفحات النسخة المحفوظة عندها */
 (function(){
   var v = Math.floor(Date.now()/600000);
-  ['config.js','nasab.js','madih.js'].forEach(function(f){
+  ['config.js','nasab.js','shajara.js','madih.js'].forEach(function(f){
     document.write('<scr'+'ipt src="'+f+'?v='+v+'"></scr'+'ipt>');
   });
 })();
@@ -1169,6 +1180,7 @@ function bind(){
   on('[data-fund]','click',e=>openSheet('fund:'+e.currentTarget.dataset.fund));
   on('[data-committee]','click',e=>openSheet('committee:'+e.currentTarget.dataset.committee));
   if(typeof bindNasab==='function') bindNasab();
+  if(typeof bindShajara==='function') bindShajara();
   if(typeof bindMadih==='function') bindMadih();
   const sy=$('#do-sync'); if(sy) sy.onclick=async()=>{ await Store.sync(false); toast('تم التحديث'); };
   const lo=$('#logout'); if(lo) lo.onclick=()=>{ AUTH.out(); setMe(null); S.tab='home'; S.authView='login'; render(); };
